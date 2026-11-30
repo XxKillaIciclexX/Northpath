@@ -51,7 +51,7 @@ export async function prepareWebsiteConnection(root, fetcher = fetch) {
       method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...body, p_device_secret: secret }), redirect: 'error', signal,
     });
-    if (!response.ok) throw Error('Website connection request failed');
+    if (!response.ok) throw Object.assign(new Error('Website connection request failed'), { status: response.status });
     return response.json();
   }
 
@@ -70,7 +70,10 @@ export async function prepareWebsiteConnection(root, fetcher = fetch) {
 
   async function hostedTestTarget() {
     if (!hostedTestEnabled) return { enabled: false };
-    const status = await rpc('get_companion_relay_test_target', {}, AbortSignal.timeout(5000)).catch(() => {
+    const status = await rpc('get_companion_relay_test_target', { p_supports_stream_events: true }, AbortSignal.timeout(5000)).catch(error => {
+      if (error.status !== 404) throw error;
+      return rpc('get_companion_relay_test_target', {}, AbortSignal.timeout(5000));
+    }).catch(() => {
       throw Error('Hosted test setup is unavailable. Check the Companion relay migration.');
     });
     if (!status.paired) throw Error('Pair the Windows app to your streamer account in Northpath Connections.');
@@ -95,7 +98,7 @@ export async function prepareWebsiteConnection(root, fetcher = fetch) {
   }
 
   async function sendHostedReward(token, live = false) {
-    const label = live ? 'Hosted gift reward' : 'Hosted Rose test';
+    const label = live ? 'Hosted reward' : 'Hosted Rose test';
     try {
       const response = await fetcher(new URL(live ? '/v1/live-reward' : '/v1/desktop-test', relayUrl), {
         method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
@@ -107,7 +110,7 @@ export async function prepareWebsiteConnection(root, fetcher = fetch) {
       if (response.status === 502) return { state: 'blocked', message: 'The relay could not connect to the ARK server.' };
       const result = response.ok ? await response.json() : null;
       if (result?.state === 'acknowledged') return {
-        state: 'sent', message: live ? 'ARK acknowledged the hosted gift reward. Verify it in game.' : 'ARK acknowledged the hosted Rose test. Check for 5 Stone.',
+        state: 'sent', message: live ? 'ARK acknowledged the hosted reward. Verify it in game.' : 'ARK acknowledged the hosted Rose test. Check for 5 Stone.',
       };
       if (live && result?.acknowledged > 0) return {
         state: 'unconfirmed', message: 'ARK acknowledged ' + result.acknowledged + ' of ' + result.total + ' Kit steps. Check delivery history.',

@@ -23,11 +23,15 @@ function stableId(id,prefix,index){
 export function convertDashboard(input, catalog, { multipleDinosaurs = false } = {}) {
   if(!input || typeof input!=='object' || input.version!==1 || !Array.isArray(input.rules)|| !Array.isArray(input.kits)) throw Error('Expected dashboard configuration version 1');
   if(input.rules.length>500||input.kits.length>200)throw Error('Too many rules or kits');
+  if(input.rules.some(rule => rule?.trigger !== undefined && rule.trigger !== 'gift')) {
+    throw Error('Likes, new followers and Super Fans use hosted Live Rewards.');
+  }
   const dinosaurIds=new Set(catalog.dinosaurs.map(x=>x.id));
   const itemIds=new Set(catalog.items.map(x=>x.id));
   const kitIds=new Map(input.kits.map((k,i)=>[k.id,stableId(k.id,'kit',i)]));
   const convertAction=(a,allowKit)=>{
     if(!a ||typeof a!=='object')throw Error('Missing action');
+    if(a.type==='effect') throw Error('Player effects use hosted Live Rewards.');
     if(typeof a.announcement!=='string' || a.announcement.trim())throw Error('Custom announcement text cannot be synced: current engine only supports announcement on/off; clear the text first');
     if(a.type==='kit') {
       if(!allowKit)throw Error('Nested Kits are not supported');

@@ -191,12 +191,12 @@ export function createDesktopOperations({ kitDir, readWebsiteDraft, readEngineSt
     const current = liveSession;
     if (!current || current.token !== sessionToken) return { state: 'stopped', message: 'Start hosted Live Rewards in Companion.' };
     if (typeof eventHash !== 'string' || !/^[a-f0-9]{64}$/.test(eventHash)) {
-      return { state: 'blocked', message: 'Gift skipped because the event ID was invalid.' };
+      return { state: 'blocked', message: 'Reward skipped because the event ID was invalid.' };
     }
     const token = randomBytes(32).toString('hex');
     const decision = await current.connection.authorizeLiveGift(current.target, token, eventHash, giftId);
     if (current !== liveSession) return { state: 'stopped', message: 'Hosted Live Rewards stopped.' };
-    if (decision === 'ignored') return { state: 'blocked', message: 'Gift skipped. Check the saved Gift Rule and owner whitelist.' };
+    if (decision === 'ignored') return { state: 'blocked', message: 'Reward skipped. Check the saved rule and owner whitelist.' };
     if (decision !== 'ready') {
       liveSession = undefined;
       return { state: 'stopped', message: 'Hosted Live Rewards stopped because server approval or reward policy changed.' };

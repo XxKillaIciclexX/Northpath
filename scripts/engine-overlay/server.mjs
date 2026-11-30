@@ -6,6 +6,7 @@ import http from 'node:http';import {createHash,randomUUID} from 'node:crypto';i
 const giftSource = process.env.ICEPACK_GIFT_SOURCE || 'streamerbot';
 if (!['streamerbot', 'tikfinity'].includes(giftSource)) throw Error('ICEPACK_GIFT_SOURCE must be streamerbot or tikfinity');
 const file='catalog.json';let catalog=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{};let logs=[],seen=new Set();
+const seenStreamEvents = new Set();
 let connection, retryConnection, waitingLogged = false;
 let giftSourceStatus = giftSource === 'tikfinity' ? 'waiting' : 'ready';
 let status = giftSource === 'tikfinity' ? 'Waiting for TikFinity Desktop' : 'Streamer.bot bridge ready';
@@ -17,6 +18,10 @@ let giftTest = { state: 'off', message: 'Arm a TikFinity test in Operations Cent
 let hostedLiveToken, hostedLiveBusy = false;
 let hostedGiftIds = new Set();
 let hostedLiveMessage = 'Hosted Live Rewards are off.';
+const streamTriggerIds = new Map([
+  ['like', 'event:like'], ['follow', 'event:follow'],
+  ['subscribe', 'event:super-fan'], ['superFan', 'event:super-fan'],
+]);
 function expire(){pending=pending.filter(x=>Date.now()-x.at<120000);if(active&&Date.now()-active.claimed>15000){log("Spawn delivery uncertain (ack timeout): "+active.source+"; not retried");active=null;autoEnabled=false;}}
 function claim(mode){expire();if(active||!pending.length||mode==='auto'&&(!armed||!autoEnabled))return null;active={...pending.shift(),id:randomUUID(),claimed:Date.now(),mode};log("Spawn claimed ("+mode+"): "+active.source);return active;}
 const dinos={Dodo:'Dodo',Raptor:'Raptor',Rex:'Rex',Carno:'Carno',Dilo:'Dilo'};
@@ -53,6 +58,13 @@ function eventId(value) {
   return Number.isSafeInteger(value) && value > 0 ? String(value) : '';
 }
 
+function seenEvent(keys, cache = seen) {
+  const duplicate = keys.some(key => cache.has(key));
+  for (const key of keys) cache.add(key);
+  while (cache.size > 10000) cache.delete(cache.values().next().value);
+  return duplicate;
+}
+
 function acceptTikFinityGift(data) {
   const gift = normalize(data, catalog);
   if (!/^\d{1,20}$/.test(gift.id) || typeof gift.name !== 'string' || !gift.name.trim() || gift.name.length > 120) {
@@ -67,10 +79,7 @@ function acceptTikFinityGift(data) {
     String(sender).length > 0 && String(sender).length <= 120 ? JSON.stringify([String(sender), gift.id, group]) : '';
   const keys = [groupKey && 'tikfinity:streak:' + groupKey, messageId && 'tikfinity:gift:' + messageId].filter(Boolean);
   if (!keys.length) { log('TikFinity gift ignored: missing stable event ID'); return; }
-  const duplicate = keys.some(key => seen.has(key));
-  for (const key of keys) seen.add(key);
-  while (seen.size > 10000) seen.delete(seen.values().next().value);
-  if (duplicate) return;
+  if (seenEvent(keys)) return;
   status = 'TikFinity gift received';
   recordGift(gift);
   if (hostedLiveToken) {
@@ -79,6 +88,20 @@ function acceptTikFinityGift(data) {
   }
   // The direct source handles event identity above. The shared pipeline plans and delivers the reward.
   processGift(gift, false);
+}
+
+function acceptTikFinityStreamEvent(event, data) {
+  const triggerId = streamTriggerIds.get(event);
+  if (!hostedLiveToken || !hostedGiftIds.has(triggerId)) return;
+  const messageId = eventId(data.common?.msgId) || eventId(data.msgId);
+  const viewerId = eventId(data.user?.userId ?? data.userId);
+  const fallbackId = event === 'like' ? eventId(data.totalLikeCount) : viewerId;
+  // Older TikFinity payloads may omit the message ID. A cumulative like count
+  // or a viewer's first follow/subscription in this session can still be deduplicated.
+  const key = messageId ? `tikfinity:${triggerId}:${messageId}` :
+    fallbackId ? `tikfinity:${triggerId}:${hostedLiveToken}:${fallbackId}` : '';
+  if (!key || seenEvent([key], seenStreamEvents)) return;
+  void forwardHostedGift(triggerId, key);
 }
 
 function connectTikFinity() {
@@ -93,7 +116,7 @@ function connectTikFinity() {
     clearTimeout(timeout);
     giftSourceStatus = 'waiting';
     status = 'Waiting for TikFinity Desktop';
-    if (!waitingLogged) log('TikFinity Desktop unavailable. Retrying the local gift feed.');
+    if (!waitingLogged) log('TikFinity Desktop unavailable. Retrying the local event feed.');
     waitingLogged = true;
     socket.close();
     retryConnection = setTimeout(() => {
@@ -108,13 +131,15 @@ function connectTikFinity() {
     waitingLogged = false;
     giftSourceStatus = 'connected';
     status = 'TikFinity connected';
-    log('TikFinity Desktop gift feed connected.');
+    log('TikFinity Desktop event feed connected.');
   });
   socket.addEventListener('message', event => {
     if (connection !== socket || giftSourceStatus !== 'connected' || typeof event.data !== 'string' || event.data.length > 262144) return;
     try {
       const packet = JSON.parse(event.data);
-      if (packet?.event === 'gift' && packet.data && typeof packet.data === 'object' && !Array.isArray(packet.data)) acceptTikFinityGift(packet.data);
+      if (!packet?.data || typeof packet.data !== 'object' || Array.isArray(packet.data)) return;
+      if (packet.event === 'gift') acceptTikFinityGift(packet.data);
+      else acceptTikFinityStreamEvent(packet.event, packet.data);
     } catch (error) { log('TikFinity event error: ' + error.message); }
   });
   socket.addEventListener('close', retry);
@@ -134,20 +159,20 @@ async function readTestJson(req) {
 
 function readHostedGiftIds(giftIds) {
   if (!Array.isArray(giftIds) || giftIds.length > 500 ||
-      giftIds.some(id => typeof id !== 'string' || !/^[1-9][0-9]{0,19}$/.test(id))) {
-    throw Error('Invalid hosted Gift Rule IDs.');
+      giftIds.some(id => typeof id !== 'string' || !/^([1-9][0-9]{0,19}|event:(like|follow|super-fan))$/.test(id))) {
+    throw Error('Invalid hosted reward triggers.');
   }
   return new Set(giftIds);
 }
 
 async function forwardHostedGift(giftId, eventKey) {
   if (hostedLiveBusy) {
-    log('Gift skipped while the previous hosted reward is in progress.');
+    log('Event skipped while the previous hosted reward is in progress.');
     return;
   }
   const token = hostedLiveToken;
   hostedLiveBusy = true;
-  hostedLiveMessage = 'Sending a hosted gift reward.';
+  hostedLiveMessage = 'Sending a hosted reward.';
   try {
     const response = await fetch('http://127.0.0.1:3212/hosted-live-gift', {
       method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
@@ -164,7 +189,7 @@ async function forwardHostedGift(giftId, eventKey) {
     }
     log(result.message.slice(0, 180));
   } catch {
-    const message = 'Hosted gift delivery is unconfirmed. Check ARK and the owner’s history.';
+    const message = 'Hosted delivery is unconfirmed. Check ARK and the owner’s history.';
     if (hostedLiveToken === token) hostedLiveMessage = message;
     log(message);
   } finally { hostedLiveBusy = false; }
@@ -379,11 +404,11 @@ const port=3210;http.createServer(async(req,res)=>{const json=(code,obj)=>{res.w
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) throw Error('Start hosted Live Rewards in Operations Center.');
   assertGiftTestIdle();
   const mapped = readHostedGiftIds(giftIds);
-  if (!mapped.size) throw Error('Save a supported hosted Gift Rule first.');
+  if (!mapped.size) throw Error('Save a supported hosted reward rule first.');
   disarmGiftTest();
   hostedLiveToken = token;
   hostedGiftIds = mapped;
-  hostedLiveMessage = 'Hosted Live Rewards are on. Listening for your saved Gift Rules.';
+  hostedLiveMessage = 'Hosted Live Rewards are on. Listening for your saved reward rules.';
   return json(200, { ok: true, hostedLive: hostedLiveStatus() });
 }else if(req.url==='/hosted-live-gifts'){
   const { token, giftIds } = await readTestJson(req);

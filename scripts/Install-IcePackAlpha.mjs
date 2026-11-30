@@ -59,6 +59,10 @@ async function stageFirstRun(staged, companion, engine, releaseBytes) {
   await copyFile(join(here, 'engine-overlay', 'icepack-custom-rules.mjs'), rules);
   await copyFile(join(here, 'engine-overlay', 'public', 'index.html'), engineDashboard);
   await copyFile(join(companionSource, 'src', 'App.tsx'), dashboard);
+  await mkdir(join(staged, 'relay'), { recursive: true });
+  for (const name of ['player-effects.mjs', 'player-effects.d.mts']) {
+    await copyFile(join(here, '..', 'relay', name), join(staged, 'relay', name));
+  }
   await copyFile(join(companionSource, 'src', 'catalog.json'), catalog);
   await writeFile(join(companion, 'src', 'icepack-release.json'), releaseBytes);
   for (const name of ['bridge.mjs', 'draft-preview.mjs', 'sync.mjs']) {

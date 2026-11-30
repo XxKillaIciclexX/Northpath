@@ -29,6 +29,7 @@ const expandedCatalogMigration = new URL('../supabase/migrations/20261125000500_
 const customKitsMigration = new URL('../supabase/migrations/20261125000600_add_custom_hosted_kits.sql', import.meta.url);
 const quantitiesMigration = new URL('../supabase/migrations/20261126000100_expand_hosted_items_and_quantity_limits.sql', import.meta.url);
 const dinosaurLevelsMigration = new URL('../supabase/migrations/20261126000200_add_hosted_dinosaur_level_limits.sql', import.meta.url);
+const streamRewardsMigration = new URL('../supabase/migrations/20261130000100_add_hosted_stream_rewards.sql', import.meta.url);
 const site = 'https://northpath.test';
 const fixtureKey = 'fixture-service-role';
 const env = {
@@ -122,7 +123,7 @@ function fakeSupabase(db, hasLevelMigration) {
 test('relay catalog loads from its deployment directory alone', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'northpath-relay-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  await Promise.all(['reward-catalog.mjs', 'reward-catalog.json', 'hosted-items.json'].map(file =>
+  await Promise.all(['reward-catalog.mjs', 'reward-catalog.json', 'hosted-items.json', 'hosted-creatures.json', 'player-effects.mjs'].map(file =>
     copyFile(new URL(file, import.meta.url), join(directory, file))));
   const isolated = await import(pathToFileURL(join(directory, 'reward-catalog.mjs')).href);
   assert.deepEqual(isolated.rewardCatalog, rewardCatalog);
@@ -153,8 +154,14 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   await db.exec(await readFile(customKitsMigration, 'utf8'));
   await db.exec(await readFile(quantitiesMigration, 'utf8'));
   await db.exec(await readFile(dinosaurLevelsMigration, 'utf8'));
-  const supported = await db.query('select public.icepack_hosted_reward_ids() as ids');
+  await db.exec(await readFile(streamRewardsMigration, 'utf8'));
+  const supported = await db.query("select public.icepack_effective_rewards('all_supported', array[]::text[]) as ids");
   assert.deepEqual(supported.rows[0].ids, rewardCatalog.map(entry => entry.id));
+  const reviewed = JSON.parse(await readFile(new URL('../companion/src/reviewed-catalog.json', import.meta.url), 'utf8'));
+  const expectedWild = reviewed.dinosaurs.filter(creature => creature.enabled && creature.verified);
+  const hostedWild = rewardCatalog.filter(reward => reward.creature && !reward.tamed);
+  assert.deepEqual(new Set(hostedWild.map(reward => reward.creature)), new Set(expectedWild.map(creature => creature.id)));
+  assert.equal(hostedWild.find(reward => reward.creature === 'Pyromane').contentPack, 'fantastic-tames');
   const upgraded = await db.query('select allowed_reward_ids from public.icepack_relay_servers where owner_id = $1', [outsider]);
   assert.deepEqual(upgraded.rows[0].allowed_reward_ids, ['rose-stone']);
   await db.query('delete from public.icepack_relay_servers where owner_id = $1', [outsider]);
@@ -452,7 +459,6 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   assert.deepEqual(await newKit.json(), { state: 'acknowledged', rewardId: 'starter-kit', acknowledged: 2, total: 2 });
   assert.equal((await ownerDashboard()).history[0].source, 'live_draft');
 
-  const reviewed = JSON.parse(await readFile(new URL('../companion/src/reviewed-catalog.json', import.meta.url), 'utf8'));
   const extra = [
     ['wood-5', '8813', { ...stone, catalogId: 'Wood' }],
     ['thatch-5', '8814', { ...stone, catalogId: 'Thatch' }],
@@ -787,4 +793,58 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   assert.equal(await authorizeSaved(giftGrant, '8827', 'old RPC must refuse a different level'), 'ready');
   assert.equal((await sendSaved(giftGrant)).status, 409);
   assert.equal(commands.at(-1), 'ScriptCommand IcePackSpawn,Dodo,25,12345');
+
+  hasLevelMigration = true;
+  const freeze = { type: 'effect', effectId: 'freeze', effectValue: 3, announcement: '' };
+  const clear = { type: 'effect', effectId: 'clear-inventory', effectValue: 'all', announcement: '' };
+  const tamed = { ...dodo, catalogId: 'Parasaur', tamed: true, level: 60 };
+  const effectKit = bundle('stream-kit', 'Stream Kit', [stone, clear]);
+  draft.kits.push(effectKit);
+  draft.rules.push(
+    { trigger: 'like', enabled: true, action: freeze },
+    { trigger: 'follow', enabled: true, action: tamed },
+    { trigger: 'super-fan', enabled: true, action: { ...kit, kitId: effectKit.id } },
+    { trigger: 'gift', giftId: 'event:follow', enabled: true, action: stone },
+    { giftId: '8840', enabled: true, action: { ...freeze, effectValue: 16 } },
+    { giftId: '8841', enabled: true, action: { ...freeze, effectValue: '3' } },
+  );
+  await saveDraft();
+  const streamIds = (await db.query('select public.get_companion_relay_test_target($1,true) as status', [pairingSecret])).rows[0].status.targets[0].hostedGiftIds;
+  assert.deepEqual(streamIds.filter(id => id.startsWith('event:')), ['event:follow', 'event:like', 'event:super-fan']);
+  const legacyIds = (await db.query('select public.get_companion_relay_test_target($1) as status', [pairingSecret])).rows[0].status.targets[0].hostedGiftIds;
+  assert.ok(legacyIds.every(id => /^[0-9]+$/.test(id)));
+  assert.ok(!streamIds.includes('8840') && !streamIds.includes('8841'));
+  assert.equal((await setLevelCaps('all_supported', [], { 'wild-parasaur': 59 })).status, 200);
+  assert.equal(await authorizeSaved(giftGrant, 'event:follow', 'tamed exceeds inherited wild cap'), 'ignored');
+  assert.equal((await setLevelCaps('all_supported', [], { 'wild-parasaur': 60 })).status, 200);
+  for (const [trigger, expected] of [
+    ['event:like', 'ScriptCommand IcePackEffect,freeze,3,12345'],
+    ['event:follow', 'ScriptCommand IcePackSpawnTamed,Parasaur,60,12345'],
+    ['event:super-fan', 'ScriptCommand IcePackEffect,clear-inventory,all,12345'],
+  ]) {
+    await liftCooldown();
+    assert.equal(await authorizeSaved(giftGrant, trigger, 'stream fixture ' + trigger), 'ready');
+    assert.equal((await sendSaved(giftGrant)).status, 200);
+    assert.equal(commands.at(-1), expected);
+  }
+  assert.equal((await sendSaved(giftGrant)).status, 409);
+  assert.equal((await saveWhitelist(['rose-stone', 'custom-kit', 'effect:freeze'])).status, 200);
+  assert.equal(await authorizeSaved(giftGrant, 'event:super-fan', 'effect denied inside kit'), 'ignored');
+  assert.equal(await authorizeSaved(giftGrant, 'event:follow', 'tamed reward denied'), 'ignored');
+  assert.equal(await authorizeSaved(giftGrant, 'event:like', 'parameterized effect allowed'), 'ready');
+
+  await db.exec("update public.icepack_relay_deliveries set created_at = clock_timestamp() - interval '2 hours'");
+  const anky = 'wild-ankylosaurus';
+  assert.equal((await setLevelCaps('all_supported', [], { [anky]: 55 })).status, 200);
+  assert.equal((await deliver({ ...reward(anky), level: 56 })).status, 403);
+  assert.equal((await deliver(reward('tamed-ankylosaurus'))).status, 400);
+  assert.equal((await deliver({ ...reward(anky), level: 55 })).status, 200);
+  assert.equal(commands.at(-1), 'ScriptCommand IcePackSpawn,Ankylosaurus,55,12345');
+  draft.rules.push({ giftId: '8842', enabled: true, action: { ...dodo, catalogId: 'Pyromane' } });
+  await saveDraft();
+  assert.equal((await saveWhitelist(['wild-pyromane'])).status, 200);
+  assert.equal(await authorizeSaved(giftGrant, '8842', 'paid catalog wild creature'), 'ready');
+  await liftCooldown();
+  assert.equal((await sendSaved(giftGrant)).status, 200);
+  assert.equal(commands.at(-1), 'ScriptCommand IcePackSpawn,Pyromane,25,12345');
 });

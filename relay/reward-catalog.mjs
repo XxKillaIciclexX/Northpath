@@ -1,5 +1,7 @@
 import fixedRewards from './reward-catalog.json' with { type: 'json' };
 import items from './hosted-items.json' with { type: 'json' };
+import creatures from './hosted-creatures.json' with { type: 'json' };
+import { describePlayerEffect, playerEffects } from './player-effects.mjs';
 
 export const defaultItemQuantity = 5;
 export const maxItemQuantity = 100;
@@ -7,6 +9,15 @@ export const defaultDinosaurLevel = 25;
 export const maxDinosaurLevel = 150;
 const legacyItemIds = new Map([['Stone', 'rose-stone'], ['Wood', 'wood-5'], ['Thatch', 'thatch-5']]);
 const byCatalogId = new Map(items.map(entry => [entry.id, entry]));
+const creaturesById = new Map(creatures.map(creature => [creature.id, creature]));
+const legacyWild = new Set(fixedRewards.flatMap(reward => reward.creature ? [reward.creature] : []));
+
+function creatureReward(id, tamed = false) {
+  const { name, contentPack } = creaturesById.get(id);
+  const mode = tamed ? 'Tamed' : 'Wild';
+  return { id: mode.toLowerCase() + '-' + id.toLowerCase(), label: mode + ' ' + name, category: 'Dinosaurs',
+    creature: id, creatureName: name, contentPack, tamed };
+}
 
 function asReward(item) {
   return { id: legacyItemIds.get(item.id) ?? 'item:' + item.id, label: item.name, category: 'Items',
@@ -18,7 +29,7 @@ export const rewardCatalog = [
     for (const [catalogId, id] of legacyItemIds) {
       if (reward.id === id) return { ...asReward(byCatalogId.get(catalogId)), label: reward.label };
     }
-    return reward;
+    return reward.creature ? { ...creatureReward(reward.creature), label: reward.label } : reward;
   }),
   ...items.filter(item => !legacyItemIds.has(item.id))
     .sort((first, second) => {
@@ -27,6 +38,22 @@ export const rewardCatalog = [
       return 0;
     })
     .map(asReward),
+  ...creatures.filter(creature => !legacyWild.has(creature.id)).map(creature => creatureReward(creature.id)),
+  ...['Dodo', 'Raptor', 'Rex', 'Parasaur'].map(id => creatureReward(id, true)),
+  ...playerEffects.map(effect => ({ id: 'effect:' + effect.id, label: effect.label, category: 'Player effects', effect })),
 ];
 
 export const rewardsById = new Map(rewardCatalog.map(reward => [reward.id, reward]));
+
+export function hostedEffectReward(id) {
+  const match = /^effect:([a-z-]+)(?::([1-9]\d{0,2}|all))?$/.exec(id);
+  if (!match) return undefined;
+  const [, effectId, input] = match;
+  const effect = rewardsById.get('effect:' + effectId)?.effect;
+  if (!effect) return undefined;
+  const value = input === 'all' ? 'all' : input === undefined
+    ? effect.parameter?.defaultValue ?? effect.parameter?.min
+    : Number(input);
+  try { return { effectId, value, ...describePlayerEffect(effectId, value) }; }
+  catch { return undefined; }
+}

@@ -1,7 +1,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { isUuid } from './config.mjs';
-import { defaultDinosaurLevel, defaultItemQuantity, maxDinosaurLevel, maxItemQuantity, rewardsById } from './reward-catalog.mjs';
+import { defaultDinosaurLevel, defaultItemQuantity, hostedEffectReward, maxDinosaurLevel, maxItemQuantity, rewardsById } from './reward-catalog.mjs';
+import { buildPlayerEffectCommand } from './player-effects.mjs';
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -86,18 +87,20 @@ const validLimits = (limits, property, validate) => limits === undefined ||
 
 function rewardCommands(reward, playerId, quantities, levels) {
   if (reward === 'starter-kit') return ['rose-stone', 'wild-dodo'].flatMap(id => rewardCommands(id, playerId, quantities, levels));
-  const { item, creature } = rewardsById.get(reward) ?? {};
+  const { item, creature, tamed } = rewardsById.get(reward) ?? {};
   if (item) {
     const quantity = quantities[reward] ?? defaultItemQuantity;
     if (!validItemQuantity(quantity)) throw Error('Invalid hosted item quantity.');
     return [`GiveItemToPlayer ${playerId} "Blueprint'${item.blueprint}'" ${quantity} 0 0`];
   }
-  // The same supported wild-spawn command used by the Windows engine.
   if (creature) {
     const level = levels[reward] ?? defaultDinosaurLevel;
     if (!validDinosaurLevel(level)) throw Error('Invalid hosted dinosaur level.');
-    return [`ScriptCommand IcePackSpawn,${creature},${level},${playerId}`];
+    const command = tamed ? 'IcePackSpawnTamed' : 'IcePackSpawn';
+    return [`ScriptCommand ${command},${creature},${level},${playerId}`];
   }
+  const effect = hostedEffectReward(reward);
+  if (effect) return [buildPlayerEffectCommand({ ...effect, playerId })];
   throw Error('Unsupported hosted reward.');
 }
 

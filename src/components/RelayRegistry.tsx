@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Boxes, Gamepad2, Layers3, Search } from 'lucide-react';
 import reviewedCatalog from '../../companion/src/reviewed-catalog.json';
-import { defaultDinosaurLevel, defaultItemQuantity, maxDinosaurLevel, maxItemQuantity, rewardCatalog, rewardsById, type HostedReward } from '../../relay/reward-catalog.mjs';
+import { defaultDinosaurLevel, defaultItemQuantity, hostedEffectReward, maxDinosaurLevel, maxItemQuantity, rewardCatalog, rewardsById, type HostedReward } from '../../relay/reward-catalog.mjs';
 
 type AccessState = 'requested' | 'approved' | 'revoked';
 type RewardPolicy = 'whitelist' | 'all_supported';
@@ -43,7 +43,14 @@ const field = 'field mt-1 block';
 const card = 'card space-y-4 p-5';
 const roseRewardId = 'rose-stone';
 const customKitId = 'custom-kit';
-const rewardName = (reward: HostedReward) => reward.item?.name ?? (reward.creature ? 'Wild ' + reward.creature : reward.label);
+const rewardName = (reward: HostedReward) => reward.item?.name ?? (reward.creature ? (reward.tamed ? 'Tamed ' : 'Wild ') + (reward.creatureName ?? reward.creature) : reward.label);
+const contentPacks = new Map(reviewedCatalog.packs.map(pack => [pack.id, pack]));
+const creaturePackLabel = (reward: HostedReward) => {
+  const pack = reward.contentPack && contentPacks.get(reward.contentPack);
+  return pack && pack.id !== 'base-game' ? pack.name + (pack.premium ? ' · Paid' : '') : '';
+};
+const dinosaurCap = (caps: Quantities | undefined, id: string) =>
+  caps?.[id] ?? (id.startsWith('tamed-') ? caps?.[id.replace('tamed-', 'wild-')] : undefined) ?? maxDinosaurLevel;
 const validAmount = (value: unknown, max: number): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= max;
 const rewardPageSize = 18;
@@ -63,15 +70,18 @@ const ownerRewards = rewardCatalog.map(reward => {
     }
   }
   rewardNameCounts.set(name, (rewardNameCounts.get(name) ?? 0) + 1);
-  const searchText = [name, reward.id, category, reward.item?.catalogId, reward.item?.blueprint, ...tags, ...groups]
+  const pack = creaturePackLabel(reward);
+  const searchText = [name, reward.id, category, reward.item?.catalogId, reward.item?.blueprint, pack, ...tags, ...groups]
     .filter(Boolean).join(' ').toLowerCase();
-  return { reward, name, category, groups, searchText };
+  return { reward, name, category, groups, pack, searchText };
 }).sort((first, second) => first.name.localeCompare(second.name));
 
 function rewardLabel(id = roseRewardId, values: RewardValues = {}) {
   const reward = rewardsById.get(id);
   if (reward?.item) return (values.itemQuantities?.[id] ?? defaultItemQuantity) + ' ' + reward.item.name;
-  if (reward?.creature) return 'Wild ' + reward.creature + ' · level ' + (values.dinosaurLevels?.[id] ?? defaultDinosaurLevel);
+  if (reward?.creature) return rewardName(reward) + (reward.tamed ? ' · base level ' : ' · level ') + (values.dinosaurLevels?.[id] ?? defaultDinosaurLevel);
+  const effect = hostedEffectReward(id);
+  if (effect) return effect.detail ? effect.label + ' · ' + effect.detail : effect.label;
   return reward?.label ?? 'Hosted reward';
 }
 
@@ -257,7 +267,7 @@ function OwnerRewardPolicy({ saved, catalogEnabled, supportsQuantities, supports
         </label>}
       </div>
       {showQuantities && <p className="text-sm text-slate-300">A blank quantity cap allows up to {maxItemQuantity} per delivery.</p>}
-      {showLevels && <p className="text-sm text-slate-300">A blank dinosaur level cap allows levels up to {maxDinosaurLevel}.</p>}
+      {showLevels && <p className="text-sm text-slate-300">Caps apply before taming bonuses. A blank tamed cap uses the wild cap for that creature. The default is {maxDinosaurLevel}.</p>}
       {!whitelist && !catalog.length && <p className="text-sm text-slate-300">Choose Owner whitelist to allow or block specific rewards.</p>}
       {catalog.length > 0 && <>
         <div className="grid grid-cols-2 items-end gap-3 border-t border-slate-700 pt-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
@@ -301,10 +311,11 @@ function OwnerRewardPolicy({ saved, catalogEnabled, supportsQuantities, supports
         {!visible.length && <p className="rounded-xl border border-dashed border-slate-700 p-5 text-sm text-slate-300">No rewards match these filters.</p>}
         <ul className={whitelist ? 'grid gap-3 sm:grid-cols-2 xl:grid-cols-3' : 'divide-y divide-slate-700 border-y border-slate-700'}
           aria-label={whitelist ? 'Matching rewards' : 'Reward limits'}>
-          {visible.map(({ reward, name, category: entryCategory, groups }) => {
+          {visible.map(({ reward, name, category: entryCategory, groups, pack }) => {
             const enabled = allowed.has(reward.id);
             const Icon = reward.category === 'Dinosaurs' ? Gamepad2 : reward.category === 'Kits' ? Boxes : Layers3;
             const duplicateName = (rewardNameCounts.get(name) ?? 0) > 1;
+            const token = reward.item?.catalogId ?? reward.creature;
             const quantity = showQuantities && reward.item;
             const level = showLevels && reward.creature;
             return <li key={reward.id} className={whitelist ? 'panel min-w-0 p-3 sm:p-4' : 'flex flex-wrap items-center justify-between gap-3 py-2'}>
@@ -312,23 +323,23 @@ function OwnerRewardPolicy({ saved, catalogEnabled, supportsQuantities, supports
                 <span className="shrink-0 rounded-lg bg-cyan-500/10 p-2 text-cyan-300"><Icon size={17} aria-hidden="true" /></span>
                 <span className="min-w-0 flex-1">
                   <span className="block break-words text-sm font-semibold text-white">{name}</span>
-                  <span className="mt-1 block break-words text-xs text-slate-400">{[entryCategory, ...groups].join(' · ')}</span>
-                  {duplicateName && <span className="mt-1 block break-all font-mono text-xs text-slate-400">{reward.item?.catalogId}</span>}
+                  <span className="mt-1 block break-words text-xs text-slate-400">{[entryCategory, pack, ...groups].filter(Boolean).join(' · ')}</span>
+                  {duplicateName && <span className="mt-1 block break-all font-mono text-xs text-slate-400">{token}</span>}
                   <span className={`mt-2 block text-xs font-medium ${enabled ? 'text-emerald-300' : 'text-slate-300'}`}>{enabled ? 'Allowed' : 'Blocked'}</span>
                 </span>
                 <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-cyan-500 [color-scheme:dark]"
-                  aria-label={'Allow ' + name + (duplicateName ? ' (' + reward.item?.catalogId + ')' : '')} checked={enabled}
+                  aria-label={'Allow ' + name + (duplicateName ? ' (' + token + ')' : '')} checked={enabled}
                   onChange={event => setAllowed([reward.id], event.target.checked)} />
               </label> : <span className="min-w-0 break-words text-sm text-slate-200">
-                {name}{duplicateName && ' (' + reward.item?.catalogId + ')'}
+                {name}{duplicateName && ' (' + token + ')'}{pack && ' · ' + pack}
               </span>}
               {enabled && (quantity || level) && <label className={'flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300' +
                 (whitelist ? ' mt-3 border-t border-slate-700 pt-3' : '')}>
-                {quantity ? 'Max quantity' : 'Max level'}
-                <input className="field !w-24" aria-label={(quantity ? 'Max quantity of ' : 'Max level of ') + name +
-                  (duplicateName ? ' (' + reward.item?.catalogId + ')' : '')}
+                {quantity ? 'Max quantity' : 'Max base level'}
+                <input className="field !w-24" aria-label={(quantity ? 'Max quantity of ' : 'Max base level of ') + name +
+                  (duplicateName ? ' (' + token + ')' : '')}
                   type="number" min={1} max={quantity ? maxItemQuantity : maxDinosaurLevel}
-                  placeholder={quantity ? String(maxItemQuantity) : String(maxDinosaurLevel)}
+                  placeholder={quantity ? String(maxItemQuantity) : String(dinosaurCap(maxDinosaurLevels, reward.tamed ? reward.id.replace('tamed-', 'wild-') : reward.id))}
                   value={(quantity ? maxItemQuantities : maxDinosaurLevels)[reward.id] ?? ''}
                   onChange={event => changeLimit(quantity ? 'maxItemQuantities' : 'maxDinosaurLevels', reward.id, event.target.value)} />
               </label>}
@@ -366,17 +377,22 @@ function HostedRewardTest({ server, kits, busy, send }: {
   const supportsLevels = server.maxDinosaurLevels !== undefined;
   const withinLimits = (rewardIds: string[], values: RewardValues = {}) => rewardIds.every(id =>
     (values.itemQuantities?.[id] ?? defaultItemQuantity) <= (server.maxItemQuantities?.[id] ?? maxItemQuantity) &&
-    (values.dinosaurLevels?.[id] ?? defaultDinosaurLevel) <= (server.maxDinosaurLevels?.[id] ?? maxDinosaurLevel));
+    (values.dinosaurLevels?.[id] ?? defaultDinosaurLevel) <= dinosaurCap(server.maxDinosaurLevels, id));
   const available: { id: string; label: string; test: TestReward; setting?: 'quantity' | 'level'; components?: string[] }[] = rewardCatalog
     .filter(reward => reward.id !== customKitId && ids.has(reward.id) &&
       (reward.id !== 'starter-kit' || withinLimits([roseRewardId, 'wild-dodo'])))
     .map(reward => {
       const setting = reward.item && supportsQuantities ? 'quantity' : reward.creature && supportsLevels ? 'level' : undefined;
-      return { id: reward.id, label: setting ? rewardName(reward) : reward.label,
+      const pack = creaturePackLabel(reward);
+      const label = setting ? rewardName(reward) : rewardLabel(reward.id);
+      return { id: reward.id, label: pack ? label + ' · ' + pack : label,
         setting, test: { rewardId: server.allowedRewardIds ? reward.id : undefined } };
     });
   if (ids.has(customKitId)) {
-    available.push(...kits.filter(kit => kit.rewardIds.every(id => ids.has(id)) && withinLimits(kit.rewardIds, kit)).map(kit => ({
+    available.push(...kits.filter(kit => kit.rewardIds.every(id => {
+      const effect = hostedEffectReward(id);
+      return ids.has(effect ? 'effect:' + effect.effectId : id);
+    }) && withinLimits(kit.rewardIds, kit)).map(kit => ({
       id: 'kit:' + kit.id, label: 'Kit: ' + kit.name, test: { kitId: kit.id, kitRevision: kit.revision },
       components: kit.rewardIds.map(id => rewardLabel(id, kit)),
     })));
@@ -391,7 +407,7 @@ function HostedRewardTest({ server, kits, busy, send }: {
   const isLevel = reward?.setting === 'level';
   const rewardId = reward?.id ?? '';
   const value = input?.id === rewardId ? input.value : '';
-  const cap = isLevel ? (server.maxDinosaurLevels?.[rewardId] ?? maxDinosaurLevel) :
+  const cap = isLevel ? dinosaurCap(server.maxDinosaurLevels, rewardId) :
     (server.maxItemQuantities?.[rewardId] ?? maxItemQuantity);
   const amount = value === '' ? Math.min(isLevel ? defaultDinosaurLevel : defaultItemQuantity, cap) : Number(value);
   const validSetting = !reward?.setting || validAmount(amount, cap);
@@ -408,7 +424,7 @@ function HostedRewardTest({ server, kits, busy, send }: {
           {options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
         </select>
       </label>}
-      {reward.setting && <label>{isLevel ? 'Level' : 'Quantity'} (max {cap})
+      {reward.setting && <label>{isLevel ? 'Base level' : 'Quantity'} (max {cap})
         <input className={field + ' !w-28'} type="number" min={1} max={cap} value={value === '' ? amount : value}
           onChange={event => setInput({ id: reward.id, value: event.target.value })} />
       </label>}

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import rawCatalog from './catalog.json';
 import release from './icepack-release.json';
+import { describePlayerEffect, playerEffects } from '../../relay/player-effects.mjs';
 
 const releaseLabel = `v${release.version.replace(/-alpha$/, ' Alpha')}`;
 const onNorthpathSite = /^\/companion(?:\/|$)/.test(window.location.pathname);
@@ -23,9 +24,11 @@ const localControlsEnabled = localServicesEnabled && !standalonePreview;
 type CatalogKind = 'dinosaurs' | 'items';
 type CatalogEntry = { id: string; name: string; blueprint: string | null; contentPack: string; verified: boolean; enabled: boolean; category: string; tags: string[] };
 type CatalogPack = { id: string; name: string; premium: boolean; enabledByDefault: boolean };
-type ActionType = 'dinosaur' | 'item' | 'kit';
-type Action = { type: ActionType; catalogId: string; quantity: number; level: number; tamed: boolean; quality: number; kitId: string; announcement: string };
-type GiftRule = { id: string; giftName: string; giftId: string; enabled: boolean; action: Action };
+const triggers = { gift: 'Gift', like: 'Likes', follow: 'New follower', 'super-fan': 'Subscribe / Super Fan' } as const;
+type Trigger = keyof typeof triggers;
+type ActionType = 'dinosaur' | 'item' | 'kit' | 'effect';
+type Action = { type: ActionType; catalogId: string; quantity: number; level: number; tamed: boolean; quality: number; kitId: string; announcement: string; effectId?: string; effectValue?: number | 'all' };
+type GiftRule = { id: string; giftName: string; giftId: string; enabled: boolean; action: Action; trigger?: Trigger };
 type KitEntry = { id: string; action: Action };
 type Kit = { id: string; name: string; description: string; entries: KitEntry[] };
 type Config = { version: 1; rules: GiftRule[]; kits: Kit[]; serverName: string; playerId: string; preferredRegion: string };
@@ -75,14 +78,16 @@ const entriesById = {
 const packLabel = (pack: CatalogPack) => pack.premium ? `${pack.name} · Paid` : pack.name;
 const matchesCatalogQuery = (entry: CatalogEntry, query: string) =>
   [entry.name, entry.id, entry.blueprint, entry.category, ...entry.tags].some(value => value?.toLowerCase().includes(query));
-const hostedCreatures = new Set(['Dodo', 'Raptor', 'Rex']);
 const supportsHostedEntry = (kind: CatalogKind, entry: CatalogEntry) =>
-  entry.enabled && entry.verified && entry.contentPack === 'base-game' &&
-  (kind === 'items' ? !!entry.blueprint : hostedCreatures.has(entry.id));
+  entry.enabled && entry.verified && (kind === 'dinosaurs' || (entry.contentPack === 'base-game' && !!entry.blueprint));
+const hostedTames = new Set(['Dodo', 'Raptor', 'Rex', 'Parasaur']);
 const STORAGE_KEY = 'northpath.icepack.dashboard.v1';
 const defaultAction = (type: ActionType = 'dinosaur'): Action => ({
   type, catalogId: type === 'item' ? 'Stone' : 'Dodo', quantity: 1, level: 25, tamed: false, quality: 0, kitId: '', announcement: '',
+  ...(type === 'effect' ? { effectId: 'launch' } : {}),
 });
+const ruleTrigger = (rule: GiftRule) => rule.trigger ?? 'gift';
+const ruleLabel = (rule: GiftRule) => ruleTrigger(rule) === 'gift' ? rule.giftName || 'Unnamed gift' : triggers[ruleTrigger(rule)];
 const initial: Config = {
   version: 1, serverName: 'My ARK server', playerId: '', preferredRegion: 'US',
   rules: [
@@ -103,6 +108,12 @@ function validDraft(x: unknown): x is AccountDraft {
   const validAction = (a: unknown, allowKit: boolean): a is Action => {
     if (!a || typeof a !== 'object') return false;
     const z = a as Record<string, unknown>;
+    if (z.type === 'effect') {
+      if (typeof z.effectId !== 'string' || z.announcement !== '' ||
+          (z.effectValue !== undefined && typeof z.effectValue !== 'number' && z.effectValue !== 'all')) return false;
+      try { describePlayerEffect(z.effectId, z.effectValue); return true; }
+      catch { return false; }
+    }
     return (z.type === 'dinosaur' || z.type === 'item' || (allowKit && z.type === 'kit')) &&
       typeof z.catalogId === 'string' && typeof z.kitId === 'string' && typeof z.announcement === 'string' &&
       z.catalogId.length < 150 && z.kitId.length < 150 && z.announcement.length <= 200 &&
@@ -114,7 +125,8 @@ function validDraft(x: unknown): x is AccountDraft {
   return d.rules.every((r: unknown) => {
     if (!r || typeof r !== 'object') return false;
     const v = r as Record<string, unknown>;
-    return typeof v.id === 'string' && typeof v.giftName === 'string' && v.giftName.length <= 120 && typeof v.giftId === 'string' && v.giftId.length <= 100 && typeof v.enabled === 'boolean' && validAction(v.action, true);
+    return (v.trigger === undefined || (typeof v.trigger === 'string' && Object.keys(triggers).includes(v.trigger))) &&
+      typeof v.id === 'string' && typeof v.giftName === 'string' && v.giftName.length <= 120 && typeof v.giftId === 'string' && v.giftId.length <= 100 && typeof v.enabled === 'boolean' && validAction(v.action, true);
   }) && d.kits.every((k: unknown) => {
     if (!k || typeof k !== 'object') return false;
     const v = k as Record<string, unknown>;
@@ -140,15 +152,19 @@ function loadConfig(storageKey: string): Config {
 }
 const newId = () => crypto.randomUUID();
 const displayAction = (a: Action, kits: Kit[]) => {
+  if (a.type === 'effect') {
+    const { label, detail } = describePlayerEffect(a.effectId ?? '', a.effectValue);
+    return detail ? `${label} · ${detail}` : label;
+  }
   if (a.type === 'kit') return `Kit · ${kits.find(k => k.id === a.kitId)?.name ?? 'Select a kit'}`;
   const name = entriesById[a.type === 'item' ? 'items' : 'dinosaurs'].get(a.catalogId)?.name ?? a.catalogId;
   if (a.type === 'item') return `${a.quantity} × ${name}${a.quality ? ` · quality ${a.quality}` : ''}`;
-  return `${a.quantity} × ${name} · Lv ${a.level} · ${a.tamed ? 'Tamed' : 'Wild'}`;
+  return `${a.quantity} × ${name} · ${a.tamed ? 'Tamed · Base level' : 'Wild · Level'} ${a.level}`;
 };
 
 const sections: { page: Page; label: string; icon: typeof LayoutDashboard }[] = [
   { page: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { page: 'rules', label: 'Gift rules', icon: Gift },
+  { page: 'rules', label: 'Reward rules', icon: Gift },
   { page: 'kits', label: 'Kit builder', icon: Boxes },
   { page: 'catalog', label: 'ARK catalog', icon: Database },
   { page: 'connections', label: 'Connections', icon: Radio },
@@ -190,26 +206,46 @@ function CatalogPicker({ kind, value, onChange }: { kind: CatalogKind; value: st
       })}
     </select>
     {!localServicesEnabled && selectedEntry && <p className="text-xs text-slate-400">
-      {supportsHostedEntry(kind, selectedEntry) ? 'Available for hosted delivery subject to owner policy.' : 'Unavailable for hosted delivery.'}
+      {supportsHostedEntry(kind, selectedEntry) ?
+        (kind === 'dinosaurs' ? 'Wild spawns are subject to owner policy and server content packs.' : 'Available for hosted delivery subject to owner policy.') :
+        'Unavailable for hosted delivery.'}
     </p>}
   </div>;
 }
 
 function ActionEditor({ value, onChange, kits, allowKit = true }: { value: Action; onChange: (next: Action) => void; kits: Kit[]; allowKit?: boolean }) {
   const change = (patch: Partial<Action>) => onChange({ ...value, ...patch });
+  const parameter = playerEffects.find(effect => effect.id === value.effectId)?.parameter;
   return <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-    <div><Label>Action</Label><select className="field" value={value.type} onChange={e => onChange(defaultAction(e.target.value as ActionType))}>
-      <option value="dinosaur">Spawn dinosaur</option><option value="item">Give item</option>{allowKit && <option value="kit">Deliver kit</option>}
+    <div><Label>Action</Label><select className="field" aria-label="Action" value={value.type} onChange={e => onChange(defaultAction(e.target.value as ActionType))}>
+      <option value="dinosaur">Spawn dinosaur</option><option value="item">Give item</option><option value="effect">Player effect</option>{allowKit && <option value="kit">Deliver kit</option>}
     </select></div>
-    {value.type === 'kit' ? <div className="sm:col-span-2"><Label>Kit</Label><select className="field" value={value.kitId} onChange={e => change({ kitId: e.target.value })}><option value="">Select a kit</option>{kits.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}</select></div> : <>
+    {value.type === 'effect' ? <>
+      <label className="text-sm text-slate-300">Effect<select className="field mt-1" aria-label="Effect" value={value.effectId} onChange={event => {
+        const next = playerEffects.find(effect => effect.id === event.target.value);
+        change({ effectId: next?.id, effectValue: next?.parameter?.defaultValue ?? next?.parameter?.min });
+      }}>{playerEffects.map(effect => <option key={effect.id} value={effect.id}>{effect.label}</option>)}</select></label>
+      {parameter && <div className="space-y-2">
+        {value.effectValue !== 'all' && <label className="block text-sm text-slate-300">{parameter.unit} ({parameter.min}–{parameter.max})
+          <input className="field mt-1" type="number" min={parameter.min} max={parameter.max} step={1}
+            value={value.effectValue ?? parameter.defaultValue ?? parameter.min}
+            onChange={event => change({ effectValue: Math.max(parameter.min, Math.min(parameter.max, Math.trunc(Number(event.target.value)))) })}/>
+        </label>}
+        {parameter.allowAll && <label className="flex items-center gap-2 text-sm text-slate-300">
+          <input type="checkbox" checked={value.effectValue === 'all'} onChange={event => change({ effectValue: event.target.checked ? 'all' : parameter.min })}/> All eligible stacks
+        </label>}
+      </div>}
+    </> : value.type === 'kit' ? <div className="sm:col-span-2"><Label>Kit</Label><select className="field" value={value.kitId} onChange={e => change({ kitId: e.target.value })}><option value="">Select a kit</option>{kits.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}</select></div> : <>
       <CatalogPicker key={value.type} kind={value.type === 'item' ? 'items' : 'dinosaurs'} value={value.catalogId} onChange={catalogId => change({ catalogId })}/>
       <div><Label>Quantity (1–1,000)</Label><input className="field" type="number" min="1" max="1000" value={value.quantity} onChange={e => change({ quantity: Math.max(1, Math.min(1000, Number(e.target.value) || 1)) })}/></div>
       {value.type === 'dinosaur' ? <>
-        <div><Label>Level (1–150)</Label><input className="field" type="number" min="1" max="150" value={value.level} onChange={e => change({ level: Math.max(1, Math.min(150, Number(e.target.value) || 1)) })}/></div>
-        <div><Label>Spawn state</Label><select className="field" value={value.tamed ? 'tamed' : 'wild'} onChange={e => change({ tamed: e.target.value === 'tamed' })}><option value="wild">Wild</option><option value="tamed">Tamed (future support)</option></select></div>
+        <div><Label>{value.tamed ? 'Base level' : 'Level'} (1–150)</Label><input className="field" type="number" min="1" max="150" value={value.level} onChange={e => change({ level: Math.max(1, Math.min(150, Number(e.target.value) || 1)) })}/></div>
+        <div><Label>Spawn state</Label><select className="field" aria-label="Spawn state" value={value.tamed ? 'tamed' : 'wild'} onChange={e => change({ tamed: e.target.value === 'tamed' })}><option value="wild">Wild</option><option value="tamed">Tamed</option></select></div>
+        {!localServicesEnabled && value.tamed && !hostedTames.has(value.catalogId) &&
+          <p className="text-xs text-amber-200 sm:col-span-2">Hosted taming currently supports Dodo, Raptor, Rex, and Parasaur.</p>}
       </> : <div><Label>Item quality (0 = default)</Label><input className="field" type="number" min="0" max="100" value={value.quality} onChange={e => change({ quality: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })}/></div>}
     </>}
-    <div className="sm:col-span-2 lg:col-span-3"><Label>Announcement (optional)</Label><input className="field" maxLength={200} value={value.announcement} onChange={e => change({ announcement: e.target.value })} placeholder="e.g. The Ice Pack sent you a surprise!"/></div>
+    {value.type !== 'effect' && <div className="sm:col-span-2 lg:col-span-3"><Label>Announcement (optional)</Label><input className="field" maxLength={200} value={value.announcement} onChange={e => change({ announcement: e.target.value })} placeholder="e.g. The Ice Pack sent you a surprise!"/></div>}
   </div>;
 }
 
@@ -225,7 +261,7 @@ function App({ accountId, accountControl, connectionsPanel, renderAccountDrafts 
   const [kind, setKind] = useState<CatalogKind>('dinosaurs');
   const [catalogPack, setCatalogPack] = useState(localServicesEnabled ? 'all' : defaultCatalogPack);
   const [catalogPage, setCatalogPage] = useState(0);
-  const [simulationGift, setSimulationGift] = useState('Rose');
+  const [simulationEvent, setSimulationEvent] = useState('gift:Rose');
   const [previews, setPreviews] = useState<Preview[]>([]);
   const [notice, setNotice] = useState('');
   const [agent, setAgent] = useState<AgentStatus | null>(null);
@@ -347,15 +383,22 @@ function App({ accountId, accountControl, connectionsPanel, renderAccountDrafts 
   const updateRule = (id: string, patch: Partial<GiftRule>) => update({ rules: config.rules.map(r => r.id === id ? { ...r, ...patch } : r) });
   const updateKit = (id: string, patch: Partial<Kit>) => update({ kits: config.kits.map(k => k.id === id ? { ...k, ...patch } : k) });
   const updateEntry = (kit: Kit, entryId: string, action: Action) => updateKit(kit.id, { entries: kit.entries.map(e => e.id === entryId ? { ...e, action } : e) });
+  const [simulationSource, ...simulationParts] = simulationEvent.split(':');
+  const simulationName = simulationParts.join(':');
+  const matchingRules = config.rules.filter(rule => rule.enabled && (simulationSource === 'gift'
+    ? ruleTrigger(rule) === 'gift' && rule.giftName.trim().toLowerCase() === simulationName.trim().toLowerCase()
+    : ruleTrigger(rule) === simulationName));
   const simulate = () => {
-    const name = simulationGift.trim(); if (!name) return;
-    const rule = config.rules.find(r => r.enabled && r.giftName.trim().toLowerCase() === name.toLowerCase());
-    const record: Preview = { time: new Date().toLocaleTimeString(), gift: name, detail: rule ? displayAction(rule.action, config.kits) : 'No enabled matching rule', status: rule ? 'matched' : 'ignored' };
+    const name = simulationSource === 'gift' ? simulationName : triggers[simulationName as Trigger];
+    if (!name) return;
+    const rule = simulationSource === 'gift' || matchingRules.length === 1 ? matchingRules[0] : undefined;
+    const detail = rule ? displayAction(rule.action, config.kits) : matchingRules.length ? 'More than one enabled matching rule' : 'No enabled matching rule';
+    const record: Preview = { time: new Date().toLocaleTimeString(), gift: name, detail, status: rule ? 'matched' : 'ignored' };
     setPreviews(prev => [record, ...prev].slice(0, 15));
     setNotice('Simulation only: no event was sent to TikTok, ARK, or RCON.');
   };
   const simulateInEngine = async () => {
-    const rule = config.rules.find(r => r.enabled && r.giftName.trim().toLowerCase() === simulationGift.trim().toLowerCase());
+    const rule = simulationSource === 'gift' ? matchingRules[0] : undefined;
     if (!rule) { setEnginePreviewError('Choose an enabled Gift Rule before engine preview.'); return; }
     setEnginePreviewBusy(true); setEnginePreviewMessage(''); setEnginePreviewError('');
     try {
@@ -409,7 +452,7 @@ function App({ accountId, accountControl, connectionsPanel, renderAccountDrafts 
       <main className="mx-auto max-w-[1440px] px-5 py-8 md:px-8 md:py-10">
         {notice && <div role="status" className="mb-5 flex items-start justify-between gap-3 rounded-xl border border-cyan-500/30 bg-cyan-500/10 p-4 text-sm text-cyan-200"><span>{notice}</span><button aria-label="Dismiss" onClick={() => setNotice('')}><X size={17}/></button></div>}
         {page === 'overview' && <>
-          <SectionTitle title="Welcome to the Pack" subtitle={localServicesEnabled ? 'Your command center for interactive ARK streams. Live actions remain disabled from this web dashboard.' : 'Draft Gift Rules and Kits for interactive ARK streams.'} extra={<button className="btn btn-primary" onClick={() => changePage('rules')}><Plus size={16}/> Create gift rule</button>}/>
+          <SectionTitle title="Welcome to the Pack" subtitle={localServicesEnabled ? 'Your command center for interactive ARK streams. Live actions remain disabled from this web dashboard.' : 'Draft Gift Rules and Kits for interactive ARK streams.'} extra={<button className="btn btn-primary" onClick={() => changePage('rules')}><Plus size={16}/> Create reward rule</button>}/>
           <div className={`mb-6 grid gap-4 sm:grid-cols-2 ${localServicesEnabled ? 'xl:grid-cols-4' : 'xl:grid-cols-3'}`}>
             {[
               { label: 'Enabled gift rules', count: String(ruleCount), icon: Gift, hint: 'Saved in this browser' },
@@ -422,20 +465,21 @@ function App({ accountId, accountControl, connectionsPanel, renderAccountDrafts 
             <Card>
               <div className="mb-5 flex items-center justify-between">
                 <div>
-                  <h2 className="font-semibold text-white">Gift event simulator</h2>
+                  <h2 className="font-semibold text-white">Event simulator</h2>
                   <p className="mt-1 text-xs text-slate-400">
-                    {localControlsEnabled ? 'Use Browser preview for a draft, or Preview in engine to test the applied configuration safely.' : 'Choose a gift to see the action from your draft rule.'}
+                    {localControlsEnabled ? 'Use Browser preview for a draft, or Preview in engine to test an applied gift rule.' : 'Choose an event to preview the reward from your draft rule.'}
                   </p>
                 </div>
                 <span className="pill">{localServicesEnabled ? 'LOCAL ONLY' : 'BROWSER ONLY'}</span>
               </div>
               <div className="flex flex-col gap-3 sm:flex-row">
-                <select className="field flex-1" aria-label="Gift to simulate" value={simulationGift} onChange={e => setSimulationGift(e.target.value)}>
-                  {Array.from(new Set([...config.rules.map(r => r.giftName), 'Rose', 'Galaxy', 'Lion', 'Unmapped gift'])).map(g => <option key={g} value={g}>{g}</option>)}
+                <select className="field flex-1" aria-label="Event to simulate" value={simulationEvent} onChange={e => setSimulationEvent(e.target.value)}>
+                  <optgroup label="Gifts">{Array.from(new Set([...config.rules.filter(r => ruleTrigger(r) === 'gift').map(r => r.giftName).filter(Boolean), 'Rose', 'Galaxy', 'Lion', 'Unmapped gift'])).map(g => <option key={g} value={`gift:${g}`}>{g}</option>)}</optgroup>
+                  <optgroup label="Other TikTok events">{Object.entries(triggers).filter(([key]) => key !== 'gift').map(([key, label]) => <option key={key} value={`event:${key}`}>{label}</option>)}</optgroup>
                 </select>
                 <button className="btn btn-ghost" onClick={simulate}><Zap size={16}/> Browser preview</button>
                 {localControlsEnabled && (
-                  <button className="btn btn-primary" disabled={enginePreviewBusy || !agent || agent.customRulesMode !== 'preview' || !syncToken} onClick={() => void simulateInEngine()}>
+                  <button className="btn btn-primary" disabled={simulationSource !== 'gift' || enginePreviewBusy || !agent || agent.customRulesMode !== 'preview' || !syncToken} onClick={() => void simulateInEngine()}>
                     <Activity size={16}/> {enginePreviewBusy ? 'Previewing...' : 'Preview in engine'}
                   </button>
                 )}
@@ -455,7 +499,7 @@ function App({ accountId, accountControl, connectionsPanel, renderAccountDrafts 
                     </div>
                     <span className="text-xs text-slate-500">{p.time}</span>
                   </div>
-                )) : <div className="rounded-lg border border-dashed border-slate-700 py-9 text-center text-sm text-slate-500">No simulations yet. Choose a gift to preview its rule.</div>}
+                )) : <div className="rounded-lg border border-dashed border-slate-700 py-9 text-center text-sm text-slate-500">No simulations yet.</div>}
               </div>
             </Card>
             {localServicesEnabled ? <div className="space-y-6"><Card><div className="mb-4 flex items-center gap-3"><IconCircle><Activity size={20}/></IconCircle><div><h2 className="font-semibold text-white">System status</h2><p className="text-xs text-slate-500">Development environment</p></div></div>{[['Cloud account', 'Not configured'], ['Streamer.bot bridge', agent?.bridgeOnline ? 'Recently active' : 'Not detected'], ['Local engine', agent ? 'Detected (read only)' : 'Offline'], ['Custom gift rules', agent?.customRulesMode ?? 'Unknown']].map(([a,b]) => <div key={a} className="flex justify-between gap-3 border-t border-slate-800 py-3 text-xs"><span className="text-slate-400">{a}</span><span className="text-amber-300">{b}</span></div>)}<button className="btn btn-ghost mt-3 w-full" onClick={() => changePage('connections')}>View connections <ArrowRight size={15}/></button></Card><Card><div className="flex items-center gap-3"><IconCircle><ShieldCheck size={20}/></IconCircle><h2 className="font-semibold text-white">Safe by design</h2></div><p className="mt-3 text-sm leading-6 text-slate-400">Live activity is read-only. Configuration sync requires explicit validation and approval. RCON credentials stay inside your local engine.</p></Card></div> : (
@@ -468,14 +512,55 @@ function App({ accountId, accountControl, connectionsPanel, renderAccountDrafts 
           </div>
         </>}
         {page === 'rules' && <>
-          <SectionTitle title="Gift rules" subtitle="Choose which permitted reward each TikTok gift triggers in ARK." extra={<button className="btn btn-primary" onClick={() => { const id = newId(); update({ rules: [...config.rules, { id, giftName: 'New gift', giftId: '', enabled: true, action: defaultAction() }] }); setRuleOpen(id); }}><Plus size={16}/> Add rule</button>}/>
-          <div className="space-y-3">{config.rules.length === 0 && <Card>No gift rules configured. Add your first rule above.</Card>}{config.rules.map(rule => <Card key={rule.id} className="!p-0 overflow-hidden"><div className="flex flex-wrap items-center gap-3 p-4 md:p-5"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-500/15 text-purple-300"><Gift size={20}/></div><div className="min-w-0 flex-1"><h3 className="font-semibold text-white">{rule.giftName || 'Unnamed gift'}</h3><p className="mt-1 text-xs text-slate-400">{displayAction(rule.action, config.kits)} {rule.giftId ? `· Gift ID ${rule.giftId}` : '· Name match (local preview)'}</p></div><label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400"><input type="checkbox" checked={rule.enabled} onChange={e => updateRule(rule.id, { enabled: e.target.checked })} className="accent-emerald-500"/> Enabled</label><button className="btn btn-ghost" onClick={() => setRuleOpen(ruleOpen === rule.id ? null : rule.id)}>Edit {ruleOpen === rule.id ? <ChevronDown className="rotate-180" size={16}/> : <ChevronDown size={16}/>}</button><button className="rounded-lg p-2 text-slate-500 hover:bg-rose-500/10 hover:text-rose-400" aria-label={`Delete ${rule.giftName}`} onClick={() => { if (window.confirm(`Delete the rule for ${rule.giftName}?`)) update({ rules: config.rules.filter(r => r.id !== rule.id) }); }}><Trash2 size={17}/></button></div>{ruleOpen === rule.id && <div className="border-t border-slate-700 bg-[#0c1828] p-5"><div className="mb-5 grid gap-4 sm:grid-cols-2"><div><Label>Gift name</Label><input className="field" maxLength={120} value={rule.giftName} onChange={e => updateRule(rule.id, { giftName: e.target.value })}/></div><div><Label>TikTok gift ID (optional; for future integration)</Label><input className="field" maxLength={100} value={rule.giftId} onChange={e => updateRule(rule.id, { giftId: e.target.value })} placeholder="Gift ID when available"/></div></div><ActionEditor value={rule.action} onChange={action => updateRule(rule.id, { action })} kits={config.kits}/><div className="mt-5 flex justify-end"><button className="btn btn-ghost" onClick={() => setRuleOpen(null)}><Check size={15}/> Done editing</button></div></div>}</Card>)}</div>
-          <div className="mt-5 rounded-xl border border-cyan-900 bg-cyan-950/30 p-4 text-xs leading-5 text-cyan-200">For hosted rewards, enter the numeric TikFinity Gift ID and save the rules to your Northpath account. The server owner controls which rewards can be delivered.</div>
+          <SectionTitle title="Reward rules" subtitle="Choose which rewards TikTok events trigger in ARK."
+            extra={<button className="btn btn-primary" onClick={() => {
+              const id = newId();
+              update({ rules: [...config.rules, { id, giftName: 'New gift', giftId: '', enabled: true, action: defaultAction() }] });
+              setRuleOpen(id);
+            }}><Plus size={16}/> Add rule</button>}/>
+          <div className="space-y-3">
+            {config.rules.length === 0 && <Card>No reward rules configured.</Card>}
+            {config.rules.map(rule => <Card key={rule.id} className="!p-0 overflow-hidden">
+              <div className="flex flex-wrap items-center gap-3 p-4 md:p-5">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-500/15 text-purple-300"><Gift size={20}/></div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-semibold text-white">{ruleLabel(rule)}</h3>
+                  <p className="mt-1 text-xs text-slate-400">{displayAction(rule.action, config.kits)}
+                    {ruleTrigger(rule) === 'gift' && (rule.giftId ? ` · Gift ID ${rule.giftId}` : ' · Name match')}
+                  </p>
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400">
+                  <input type="checkbox" checked={rule.enabled} onChange={event => updateRule(rule.id, { enabled: event.target.checked })} className="accent-emerald-500"/> Enabled
+                </label>
+                <button className="btn btn-ghost" onClick={() => setRuleOpen(ruleOpen === rule.id ? null : rule.id)}>Edit <ChevronDown className={ruleOpen === rule.id ? 'rotate-180' : ''} size={16}/></button>
+                <button className="rounded-lg p-2 text-slate-500 hover:bg-rose-500/10 hover:text-rose-400" aria-label={`Delete ${ruleLabel(rule)}`}
+                  onClick={() => { if (window.confirm(`Delete the rule for ${ruleLabel(rule)}?`)) update({ rules: config.rules.filter(r => r.id !== rule.id) }); }}><Trash2 size={17}/></button>
+              </div>
+              {ruleOpen === rule.id && <div className="border-t border-slate-700 bg-[#0c1828] p-5">
+                <div className="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <label className="text-sm text-slate-300">Trigger
+                    <select className="field mt-1" aria-label="Trigger" value={ruleTrigger(rule)} onChange={event => updateRule(rule.id, { trigger: event.target.value as Trigger })}>
+                      {Object.entries(triggers).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                    </select>
+                  </label>
+                  {ruleTrigger(rule) === 'gift' && <>
+                    <label className="text-sm text-slate-300">Gift name<input className="field mt-1" maxLength={120} value={rule.giftName}
+                      onChange={event => updateRule(rule.id, { giftName: event.target.value })}/></label>
+                    <label className="text-sm text-slate-300">TikTok gift ID<input className="field mt-1" maxLength={100} value={rule.giftId}
+                      onChange={event => updateRule(rule.id, { giftId: event.target.value })} placeholder="Required for hosted gifts"/></label>
+                  </>}
+                </div>
+                <ActionEditor value={rule.action} onChange={action => updateRule(rule.id, { action })} kits={config.kits}/>
+                <div className="mt-5 flex justify-end"><button className="btn btn-ghost" onClick={() => setRuleOpen(null)}><Check size={15}/> Done editing</button></div>
+              </div>}
+            </Card>)}
+          </div>
+          <p className="mt-5 text-sm text-slate-400">Save rules to your Northpath account for hosted delivery. Enable one rule per trigger or gift ID. Server owner permissions and cooldowns apply.</p>
         </>}
         {page === 'kits' && <>
-          <SectionTitle title="Kit builder" subtitle="Create bundles containing multiple items and dinosaurs. Kits cannot contain other kits." extra={<button className="btn btn-primary" onClick={() => { const id = newId(); update({ kits: [...config.kits, { id, name: 'New kit', description: '', entries: [] }] }); setKitOpen(id); }}><Plus size={16}/> Create kit</button>}/>
-          {!localServicesEnabled && <p className="mb-5 text-sm leading-6 text-slate-300">Hosted Kits use two to four distinct rewards and allow at most one wild Dodo, Raptor, or Rex. Choose a level from 1–150 and 1–100 of each item at quality 0, subject to the owner’s caps. Leave announcements empty. Save to your account to test the Kit in Connections.</p>}
-          <div className="grid gap-5 xl:grid-cols-2">{config.kits.length === 0 && <Card>No kits yet. Create a kit to get started.</Card>}{config.kits.map(kit => <Card key={kit.id} className="h-fit"><div className="flex items-start gap-3"><IconCircle><Boxes size={20}/></IconCircle><div className="min-w-0 flex-1"><h3 className="font-semibold text-white">{kit.name}</h3><p className="mt-1 text-xs text-slate-400">{kit.entries.length} entries · {kit.description || 'No description'}</p></div><button className="btn btn-ghost" onClick={() => setKitOpen(kitOpen === kit.id ? null : kit.id)}>{kitOpen === kit.id ? 'Close' : 'Edit'}</button><button className="rounded-lg p-2 text-slate-500 hover:text-rose-400" aria-label={`Delete ${kit.name}`} onClick={() => { if (window.confirm(`Delete ${kit.name}? Rules referencing it will need updating.`)) update({ kits: config.kits.filter(k => k.id !== kit.id) }); }}><Trash2 size={17}/></button></div><div className="mt-4 space-y-2">{kit.entries.map(entry => <div key={entry.id} className="rounded-lg bg-[#0a1524] px-3 py-2 text-xs text-slate-300">{displayAction(entry.action, config.kits)}</div>)}{!kit.entries.length && <p className="rounded-lg border border-dashed border-slate-700 p-4 text-xs text-slate-500">This kit is empty.</p>}</div>{kitOpen === kit.id && <div className="mt-5 space-y-5 border-t border-slate-700 pt-5"><div><Label>Kit name</Label><input className="field" maxLength={120} value={kit.name} onChange={e => updateKit(kit.id, { name: e.target.value })}/></div><div><Label>Description</Label><textarea className="field" rows={2} maxLength={500} value={kit.description} onChange={e => updateKit(kit.id, { description: e.target.value })}/></div>{kit.entries.map((entry, idx) => <div key={entry.id} className="rounded-xl border border-slate-700 bg-[#0a1524] p-4"><div className="mb-4 flex justify-between"><span className="text-xs font-semibold text-slate-300">Entry {idx + 1}</span><button aria-label="Remove kit entry" className="text-rose-400" onClick={() => updateKit(kit.id, { entries: kit.entries.filter(e => e.id !== entry.id) })}><Trash2 size={16}/></button></div><ActionEditor allowKit={false} kits={config.kits} value={entry.action} onChange={action => updateEntry(kit, entry.id, action)}/></div>)}<button className="btn btn-ghost w-full" onClick={() => updateKit(kit.id, { entries: [...kit.entries, { id: newId(), action: defaultAction('item') }] })}><Plus size={16}/> Add item or dinosaur</button></div>}</Card>)}</div>
+          <SectionTitle title="Kit builder" subtitle="Combine items, dinosaurs, and player effects. Kits cannot contain other kits." extra={<button className="btn btn-primary" onClick={() => { const id = newId(); update({ kits: [...config.kits, { id, name: 'New kit', description: '', entries: [] }] }); setKitOpen(id); }}><Plus size={16}/> Create kit</button>}/>
+          {!localServicesEnabled && <p className="mb-5 text-sm leading-6 text-slate-300">Hosted Kits use two to four distinct rewards and allow at most one dinosaur. Choose a base level from 1–150 and 1–100 of each item at quality 0, subject to the owner’s caps. Leave announcements empty. Save to your account to test the Kit in Connections.</p>}
+          <div className="grid gap-5 xl:grid-cols-2">{config.kits.length === 0 && <Card>No kits yet. Create a kit to get started.</Card>}{config.kits.map(kit => <Card key={kit.id} className="h-fit"><div className="flex items-start gap-3"><IconCircle><Boxes size={20}/></IconCircle><div className="min-w-0 flex-1"><h3 className="font-semibold text-white">{kit.name}</h3><p className="mt-1 text-xs text-slate-400">{kit.entries.length} entries · {kit.description || 'No description'}</p></div><button className="btn btn-ghost" onClick={() => setKitOpen(kitOpen === kit.id ? null : kit.id)}>{kitOpen === kit.id ? 'Close' : 'Edit'}</button><button className="rounded-lg p-2 text-slate-500 hover:text-rose-400" aria-label={`Delete ${kit.name}`} onClick={() => { if (window.confirm(`Delete ${kit.name}? Rules referencing it will need updating.`)) update({ kits: config.kits.filter(k => k.id !== kit.id) }); }}><Trash2 size={17}/></button></div><div className="mt-4 space-y-2">{kit.entries.map(entry => <div key={entry.id} className="rounded-lg bg-[#0a1524] px-3 py-2 text-xs text-slate-300">{displayAction(entry.action, config.kits)}</div>)}{!kit.entries.length && <p className="rounded-lg border border-dashed border-slate-700 p-4 text-xs text-slate-500">This kit is empty.</p>}</div>{kitOpen === kit.id && <div className="mt-5 space-y-5 border-t border-slate-700 pt-5"><div><Label>Kit name</Label><input className="field" maxLength={120} value={kit.name} onChange={e => updateKit(kit.id, { name: e.target.value })}/></div><div><Label>Description</Label><textarea className="field" rows={2} maxLength={500} value={kit.description} onChange={e => updateKit(kit.id, { description: e.target.value })}/></div>{kit.entries.map((entry, idx) => <div key={entry.id} className="rounded-xl border border-slate-700 bg-[#0a1524] p-4"><div className="mb-4 flex justify-between"><span className="text-xs font-semibold text-slate-300">Entry {idx + 1}</span><button aria-label="Remove kit entry" className="text-rose-400" onClick={() => updateKit(kit.id, { entries: kit.entries.filter(e => e.id !== entry.id) })}><Trash2 size={16}/></button></div><ActionEditor allowKit={false} kits={config.kits} value={entry.action} onChange={action => updateEntry(kit, entry.id, action)}/></div>)}<button className="btn btn-ghost w-full" onClick={() => updateKit(kit.id, { entries: [...kit.entries, { id: newId(), action: defaultAction('item') }] })}><Plus size={16}/> Add reward</button></div>}</Card>)}</div>
         </>}
         {page === 'catalog' && <>
           <SectionTitle title="ARK catalog" subtitle="Browse creature, item, and resource references. Verified paths are backed by catalog sources. In-game delivery depends on your server and mod."
