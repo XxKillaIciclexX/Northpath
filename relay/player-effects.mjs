@@ -1,0 +1,46 @@
+export const playerEffects = Object.freeze([
+  { id: 'launch', label: 'Launch player' },
+  { id: 'force-poop', label: 'Force poop' },
+  { id: 'damage', label: 'Damage player', parameter: { unit: 'health points', min: 1, max: 100, defaultValue: 25 } },
+  { id: 'heal', label: 'Heal player', parameter: { unit: 'health points', min: 1, max: 100, defaultValue: 25 } },
+  { id: 'freeze', label: 'Freeze player', parameter: { unit: 'seconds', min: 1, max: 15, defaultValue: 5 } },
+  { id: 'kill', label: 'Kill player' },
+  { id: 'force-sleep', label: 'Force sleep', parameter: { unit: 'seconds', min: 1, max: 15, defaultValue: 5 } },
+  { id: 'live-ping', label: 'Live Ping at aim point' },
+  { id: 'random-buff', label: 'Give random buff' },
+  { id: 'clear-inventory', label: 'Clear inventory', parameter: { unit: 'stacks', min: 1, max: 100, allowAll: true } },
+]);
+
+function commandValue(effect, suppliedValue) {
+  const { parameter, label } = effect;
+  if (!parameter) {
+    if (suppliedValue !== undefined) throw new Error(`${label} takes no value.`);
+    return 0;
+  }
+
+  if (parameter.allowAll && suppliedValue === 'all') return 'all';
+  const value = suppliedValue ?? parameter.defaultValue;
+  if (!/^[1-9]\d*$/.test(String(value)) || Number(value) < parameter.min || Number(value) > parameter.max) {
+    const choices = parameter.allowAll ? ' or all' : '';
+    throw new Error(`${label} requires a whole number from ${parameter.min} to ${parameter.max}${choices}.`);
+  }
+  return Number(value);
+}
+
+export function buildPlayerEffectCommand({ effectId, value, playerId }) {
+  const effect = playerEffects.find(entry => entry.id === effectId);
+  if (!effect) throw new Error('Choose a supported effect ID. Use --list to see the options.');
+  const id = String(playerId);
+  if (!/^[1-9]\d{0,9}$/.test(id) || Number(id) > 4294967295) {
+    throw new Error('Use a numeric Specimen Implant ID between 1 and 4294967295.');
+  }
+  return `ScriptCommand IcePackEffect,${effect.id},${commandValue(effect, value)},${id}`;
+}
+
+export function describePlayerEffect(effectId, value) {
+  const effect = playerEffects.find(entry => entry.id === effectId);
+  if (!effect) throw new Error('Choose a supported player effect.');
+  const amount = commandValue(effect, value);
+  const detail = amount === 'all' ? 'all stacks' : effect.parameter ? `${amount} ${effect.parameter.unit}` : '';
+  return { label: effect.label, detail };
+}

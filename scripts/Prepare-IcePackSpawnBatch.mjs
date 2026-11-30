@@ -90,7 +90,6 @@ async function checkCsv(path, rows) {
 }
 
 function printTests(batchNumber, rows, playerId) {
-  const additions = batchNumber === '02' ? secondBatch.additions : firstBatch.additions;
   console.log('Ice Pack Companion spawn batch ' + batchNumber + ' · CurseForge project ' + firstBatch.curseForgeProjectId);
   console.log('Class reference for each row');
   for (const { id, blueprint } of rows) console.log(`${id}  ${blueprint}`);
@@ -98,9 +97,9 @@ function printTests(batchNumber, rows, playerId) {
   console.log('\nDevKit console · send each command separately, at least six seconds apart');
   console.log('cheat ScriptCommand IcePackListPlayers');
   for (const { id, testLevel } of rows) console.log(`cheat ScriptCommand IcePackSpawn,${id},${testLevel},${playerId}`);
-  console.log('\nOne-survivor format · run with exactly one survivor online');
-  for (const { id, testLevel } of additions) console.log(`cheat ScriptCommand IcePackSpawn,${id},${testLevel}`);
   console.log('\nExpected to reject without spawning');
+  console.log('cheat ScriptCommand IcePackSpawn,Parasaur,25');
+  console.log('cheat ScriptCommand IcePackSpawnTamed,Parasaur,25');
   console.log(`cheat ScriptCommand IcePackSpawn,IcePackUnknownSpecies,25,${playerId}`);
   console.log(`cheat ScriptCommand IcePackSpawn,Parasaur,151,${playerId}`);
 
