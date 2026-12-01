@@ -7,6 +7,9 @@ const giftSource = process.env.ICEPACK_GIFT_SOURCE || 'streamerbot';
 if (!['streamerbot', 'tikfinity'].includes(giftSource)) throw Error('ICEPACK_GIFT_SOURCE must be streamerbot or tikfinity');
 const file='catalog.json';let catalog=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{};let logs=[],seen=new Set();
 const seenStreamEvents = new Set();
+const tikfinityFeed = { frames: 0, gifts: 0, likeBatches: 0, lastGift: '', lastLike: '' };
+const tikfinityDecoder = new TextDecoder('utf-8', { fatal: true });
+const tikfinityIdFields = new Set(['msgId', 'groupId', 'userId']);
 let connection, retryConnection, waitingLogged = false;
 let giftSourceStatus = giftSource === 'tikfinity' ? 'waiting' : 'ready';
 let status = giftSource === 'tikfinity' ? 'Waiting for TikFinity Desktop' : 'Streamer.bot bridge ready';
@@ -70,24 +73,41 @@ function seenEvent(keys, cache = seen) {
 function acceptTikFinityGift(data) {
   const gift = normalize(data, catalog);
   if (!/^\d{1,20}$/.test(gift.id) || typeof gift.name !== 'string' || !gift.name.trim() || gift.name.length > 120) {
+    tikfinityFeed.lastGift = 'Ignored: invalid gift ID or name.';
     log('TikFinity gift ignored: invalid gift ID or name');
     return;
   }
-  if (!isFinal(gift)) return;
+  if (!isFinal(gift)) {
+    tikfinityFeed.lastGift = 'Waiting for the gift streak to finish.';
+    return;
+  }
   const messageId = eventId(data.common?.msgId) || eventId(data.msgId);
   const sender = data.user?.userId ?? data.userId ?? data.user?.uniqueId ?? data.uniqueId;
   const group = eventId(data.groupId);
   const groupKey = gift.type === 1 && group && (typeof sender === 'string' || Number.isSafeInteger(sender)) &&
     String(sender).length > 0 && String(sender).length <= 120 ? JSON.stringify([String(sender), gift.id, group]) : '';
   const keys = [groupKey && 'tikfinity:streak:' + groupKey, messageId && 'tikfinity:gift:' + messageId].filter(Boolean);
-  if (!keys.length) { log('TikFinity gift ignored: missing stable event ID'); return; }
-  if (seenEvent(keys)) return;
+  if (!keys.length) {
+    tikfinityFeed.lastGift = 'Ignored: missing stable event ID.';
+    log('TikFinity gift ignored: missing stable event ID');
+    return;
+  }
+  if (seenEvent(keys)) {
+    tikfinityFeed.lastGift = 'Ignored: duplicate gift.';
+    return;
+  }
   status = 'TikFinity gift received';
   recordGift(gift);
   if (hostedLiveToken) {
-    if (hostedGiftIds.has(gift.id)) void forwardHostedGift(gift.id, keys[0]);
+    if (hostedGiftIds.has(gift.id)) {
+      tikfinityFeed.lastGift = `Gift ${gift.id} matched a hosted rule.`;
+      void forwardHostedGift(gift.id, keys[0]);
+    } else {
+      tikfinityFeed.lastGift = `Gift ${gift.id} has no enabled hosted rule.`;
+    }
     return;
   }
+  tikfinityFeed.lastGift = `Gift ${gift.id} received. Hosted Live Rewards are off.`;
   // The direct source handles event identity above. The shared pipeline plans and delivers the reward.
   processGift(gift, false);
 }
@@ -95,9 +115,15 @@ function acceptTikFinityGift(data) {
 function acceptTikFinityStreamEvent(event, data) {
   const likes = event === 'like' ? hostedLikes : undefined;
   const triggerId = likes?.triggerId ?? streamTriggerIds.get(event);
-  if (!hostedLiveToken || !hostedGiftIds.has(triggerId)) return;
+  if (!hostedLiveToken || !hostedGiftIds.has(triggerId)) {
+    if (event === 'like') tikfinityFeed.lastLike = hostedLiveToken ? 'No enabled hosted Likes rule.' : 'Hosted Live Rewards are off.';
+    return;
+  }
   const likeCount = likes ? Number(eventId(data.likeCount)) : 0;
-  if (likes && (!Number.isSafeInteger(likeCount) || likeCount < 1)) return;
+  if (likes && (!Number.isSafeInteger(likeCount) || likeCount < 1)) {
+    tikfinityFeed.lastLike = 'Ignored: missing or invalid likeCount.';
+    return;
+  }
   const messageId = eventId(data.common?.msgId) || eventId(data.msgId);
   const viewerId = eventId(data.user?.userId ?? data.userId);
   const fallbackId = likes ? eventId(data.totalLikeCount) : viewerId;
@@ -106,20 +132,39 @@ function acceptTikFinityStreamEvent(event, data) {
   // or a viewer's first follow/subscription in this session can still be deduplicated.
   const keys = [messageId && `tikfinity:${eventType}:${messageId}`, (likes || !messageId) && fallbackId &&
     `tikfinity:${eventType}:${hostedLiveToken}:${fallbackId}`].filter(Boolean);
-  if (!keys.length || seenEvent(keys, seenStreamEvents)) return;
+  if (!keys.length || seenEvent(keys, seenStreamEvents)) {
+    if (likes) tikfinityFeed.lastLike = keys.length ? 'Ignored: duplicate like batch.' : 'Ignored: missing stable event ID or totalLikeCount.';
+    return;
+  }
   if (likes) {
     const reached = likeCount >= likes.threshold - likes.progress;
     likes.progress = (likes.progress + likeCount % likes.threshold) % likes.threshold;
+    const progress = `${likes.progress}/${likes.threshold} toward the next reward.`;
+    tikfinityFeed.lastLike = reached ? `Likes milestone reached. ${progress}` : progress;
     // Coalesce milestones from the same batch under the server's delivery cooldown.
     if (!reached) return;
   }
   void forwardHostedGift(triggerId, keys[0]);
 }
 
+function readTikFinityPacket(frame) {
+  const size = typeof frame === 'string' ? Buffer.byteLength(frame) : frame instanceof ArrayBuffer ? frame.byteLength : Infinity;
+  if (size > 262144) return;
+  const raw = typeof frame === 'string' ? frame : tikfinityDecoder.decode(frame);
+  return JSON.parse(raw, (key, value, context) => {
+    // Use the original JSON token for numeric 64-bit IDs before JS rounding can merge distinct events.
+    if (typeof value === 'number' && !Number.isSafeInteger(value) && tikfinityIdFields.has(key) && /^[1-9]\d{0,23}$/.test(context?.source ?? '')) {
+      return context.source;
+    }
+    return value;
+  });
+}
+
 function connectTikFinity() {
   if (giftSource !== 'tikfinity' || connection || retryConnection) return;
   giftSourceStatus = 'connecting';
   const socket = new WebSocket('ws://127.0.0.1:21213/');
+  socket.binaryType = 'arraybuffer';
   connection = socket;
   const timeout = setTimeout(retry, 5000);
   function retry() {
@@ -146,12 +191,20 @@ function connectTikFinity() {
     log('TikFinity Desktop event feed connected.');
   });
   socket.addEventListener('message', event => {
-    if (connection !== socket || giftSourceStatus !== 'connected' || typeof event.data !== 'string' || event.data.length > 262144) return;
+    if (connection !== socket || giftSourceStatus !== 'connected') return;
+    tikfinityFeed.frames++;
+    let packet;
+    try { packet = readTikFinityPacket(event.data); }
+    catch { log('TikFinity frame ignored: invalid JSON or UTF-8.'); return; }
+    if (!packet?.data || typeof packet.data !== 'object' || Array.isArray(packet.data)) return;
     try {
-      const packet = JSON.parse(event.data);
-      if (!packet?.data || typeof packet.data !== 'object' || Array.isArray(packet.data)) return;
-      if (packet.event === 'gift') acceptTikFinityGift(packet.data);
-      else acceptTikFinityStreamEvent(packet.event, packet.data);
+      if (packet.event === 'gift') {
+        tikfinityFeed.gifts++;
+        acceptTikFinityGift(packet.data);
+      } else {
+        if (packet.event === 'like') tikfinityFeed.likeBatches++;
+        acceptTikFinityStreamEvent(packet.event, packet.data);
+      }
     } catch (error) { log('TikFinity event error: ' + error.message); }
   });
   socket.addEventListener('close', retry);
@@ -419,7 +472,7 @@ if (validId(String(settings.playerId ?? ''))) {
   log('Custom rules target not configured; set Specimen Implant ID before reward previews');
 }
 
-const port=3210;http.createServer(async(req,res)=>{const json=(code,obj)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(obj));};try{if(req.headers.host!==`localhost:${port}`&&req.headers.host!==`127.0.0.1:${port}`)return json(403,{error:'Local only'});if(req.method==='GET'&&req.url==='/'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(fs.readFileSync('public/index.html'));}if(req.method==='GET'&&req.url==='/state'){expire();return json(200,{status,giftSource,giftSourceStatus,hostedGiftTest:true,hostedLive:hostedLiveStatus(),giftTest:currentGiftTest(),catalog,logs,armed,pending:pending.length,autoEnabled,active:active?{source:active.source,mode:active.mode}:null,bridgeOnline:Date.now()-lastBridge<5000,rewardPending:rewards.length,settings,giftRcon:giftRcon.state(),customRules:customRules.state()});}if(req.method==='POST'&&req.url==='/bridge/gift'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){if(giftSource!=='streamerbot')return json(409,{error:'TikFinity direct is the active gift source'});await bridge(req);return json(200,{ok:true});}if(req.method==='POST'&&req.url==='/bridge/auto-off'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){autoEnabled=false;log('Automatic console mode stopped by bridge');return json(200,{ok:true});}if(req.method==='POST'&&req.url==='/bridge/claim'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){lastBridge=Date.now();const mode=req.headers['x-mode']==='auto'?'auto':'manual';const job=claim(mode);res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','X-Job-Id':job?.id||'','X-Auto-Enabled':armed&&autoEnabled?'1':'0'});return res.end(job?.cmd||'');}if(req.method==='POST'&&req.url==='/bridge/check'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){expire();return json(active?.id===req.headers['x-job-id']&&armed&&autoEnabled?200:409,{ok:active?.id===req.headers['x-job-id']&&armed&&autoEnabled});}if(req.method==='POST'&&req.url==='/bridge/ack'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){expire();const id=req.headers['x-job-id'], outcome=req.headers['x-outcome'];if(!active||active.id!==id||!['submitted','typed','failed','cancelled'].includes(outcome))return json(409,{error:'Unknown or expired claim'});log('Spawn '+outcome+': '+active.source+(outcome==='submitted'?' (verify creature in game)':outcome==='typed'?' (manual Enter required)':''));if(outcome==='failed'||outcome==='cancelled')autoEnabled=false;active=null;return json(200,{ok:true});}if(req.method==='POST'&&req.url==='/bridge/next'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){if(autoEnabled||active)return json(409,{error:'Use v0.7 console bridge'});pending=pending.filter(x=>Date.now()-x.at<120000);const job=pending.shift();res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8'});if(job)log('Spawn command handed to local bridge: '+job.source+' (verify spawn in game)');return res.end(job?job.cmd:'');}if(req.method!=='POST'||req.headers['x-ice-pack']!=='1'||!['http://localhost:3210','http://127.0.0.1:3210'].includes(req.headers.origin))return json(403,{error:'Local dashboard only'});if(req.url==='/hosted-live-start'){
+const port=3210;http.createServer(async(req,res)=>{const json=(code,obj)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(obj));};try{if(req.headers.host!==`localhost:${port}`&&req.headers.host!==`127.0.0.1:${port}`)return json(403,{error:'Local only'});if(req.method==='GET'&&req.url==='/'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(fs.readFileSync('public/index.html'));}if(req.method==='GET'&&req.url==='/state'){expire();return json(200,{status,giftSource,giftSourceStatus,tikfinityFeed,hostedGiftTest:true,hostedLive:hostedLiveStatus(),giftTest:currentGiftTest(),catalog,logs,armed,pending:pending.length,autoEnabled,active:active?{source:active.source,mode:active.mode}:null,bridgeOnline:Date.now()-lastBridge<5000,rewardPending:rewards.length,settings,giftRcon:giftRcon.state(),customRules:customRules.state()});}if(req.method==='POST'&&req.url==='/bridge/gift'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){if(giftSource!=='streamerbot')return json(409,{error:'TikFinity direct is the active gift source'});await bridge(req);return json(200,{ok:true});}if(req.method==='POST'&&req.url==='/bridge/auto-off'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){autoEnabled=false;log('Automatic console mode stopped by bridge');return json(200,{ok:true});}if(req.method==='POST'&&req.url==='/bridge/claim'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){lastBridge=Date.now();const mode=req.headers['x-mode']==='auto'?'auto':'manual';const job=claim(mode);res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','X-Job-Id':job?.id||'','X-Auto-Enabled':armed&&autoEnabled?'1':'0'});return res.end(job?.cmd||'');}if(req.method==='POST'&&req.url==='/bridge/check'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){expire();return json(active?.id===req.headers['x-job-id']&&armed&&autoEnabled?200:409,{ok:active?.id===req.headers['x-job-id']&&armed&&autoEnabled});}if(req.method==='POST'&&req.url==='/bridge/ack'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){expire();const id=req.headers['x-job-id'], outcome=req.headers['x-outcome'];if(!active||active.id!==id||!['submitted','typed','failed','cancelled'].includes(outcome))return json(409,{error:'Unknown or expired claim'});log('Spawn '+outcome+': '+active.source+(outcome==='submitted'?' (verify creature in game)':outcome==='typed'?' (manual Enter required)':''));if(outcome==='failed'||outcome==='cancelled')autoEnabled=false;active=null;return json(200,{ok:true});}if(req.method==='POST'&&req.url==='/bridge/next'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){if(autoEnabled||active)return json(409,{error:'Use v0.7 console bridge'});pending=pending.filter(x=>Date.now()-x.at<120000);const job=pending.shift();res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8'});if(job)log('Spawn command handed to local bridge: '+job.source+' (verify spawn in game)');return res.end(job?job.cmd:'');}if(req.method!=='POST'||req.headers['x-ice-pack']!=='1'||!['http://localhost:3210','http://127.0.0.1:3210'].includes(req.headers.origin))return json(403,{error:'Local dashboard only'});if(req.url==='/hosted-live-start'){
   if (giftSource !== 'tikfinity' || giftSourceStatus !== 'connected') throw Error('Connect TikFinity Desktop first.');
   const { token, giftIds } = await readTestJson(req);
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) throw Error('Start hosted Live Rewards in Operations Center.');

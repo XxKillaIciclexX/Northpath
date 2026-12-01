@@ -185,3 +185,17 @@ Hosted creatures use base levels **1–150**. The owner’s cap applies to the r
 Hosted wild delivery uses all 537 verified rows in the reviewed creature catalog. Paid entries are labeled with their DLC in the dashboard and depend on the packs available on the server. Hosted taming currently supports Dodo, Raptor, Rex, and Parasaur. A hosted Kit can include items, effects, and up to one dinosaur within its two to four distinct entries. Existing legacy gift-only configurations can also use the local engine's Custom Rules. The new triggers and effects use the hosted lane.
 
 Before applying the stream rewards migration, `node scripts/Export-IcePackHostedCreatureCatalog.mjs --check` verifies the relay catalog and the SQL reward IDs against the dashboard catalog.
+
+### Check the direct TikFinity feed
+
+In Windows Operations Center, **Gift source** shows whether the WebSocket is connected and how many gift and like events Companion has received since start. Test with TikFinity Desktop connected to an active TikTok LIVE. TikFinity's Actions & Events simulator can exercise TikFinity actions without publishing events to the direct feed.
+
+To see why the most recent gift or like batch matched or was skipped, run this in PowerShell while Companion is running:
+
+```powershell
+$state = Invoke-RestMethod 'http://127.0.0.1:3210/state'
+$state.tikfinityFeed | Format-List frames, gifts, likeBatches, lastGift, lastLike
+$state.hostedLive | Select-Object enabled, message
+```
+
+When connected with `frames` still at zero, check that TikFinity Desktop is connected to the active LIVE on the same PC. If a gift has no enabled hosted rule, compare its numeric gift ID with the saved Northpath rule. If a rule matched, check the hosted status and the owner's Delivery history. A 25-like rule shows progress toward 25 after each accepted batch and advances the counter for the next milestone when it reaches the threshold.

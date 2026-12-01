@@ -303,6 +303,7 @@ Add-ActionRow $readiness @($liveButton)
 
 $giftInputCard = New-Card $content 'Gift source'
 $giftInputLabel = New-Text 'Checking gift source...' 10 $false $theme.Muted
+$giftInputLabel.MaximumSize = [System.Drawing.Size]::new(415, 0)
 Add-Row $giftInputCard $giftInputLabel
 $armGiftTestButton = New-ActionButton 'Arm TikFinity test gift'
 if ($streamer) {
@@ -382,8 +383,13 @@ function Update-IcePackGiftSourceLabel($Health) {
     $name = if ($selected -eq 'tikfinity') { 'TikFinity Desktop' } else { 'Streamer.bot' }
     if (-not $Health.EngineHealthy) { $giftInputLabel.Text = "Next start: $name"; return }
     $message = if ($Health.GiftSource -eq 'tikfinity') {
-        if ($Health.GiftSourceStatus -eq 'connected') { 'TikFinity Desktop connected' }
-        else { 'Waiting for TikFinity Desktop' }
+        if ($Health.GiftSourceStatus -ne 'connected') { 'Waiting for TikFinity Desktop' }
+        elseif ($null -eq $Health.TikFinityFeed) { 'TikFinity Desktop connected' }
+        elseif ($Health.TikFinityFeed.gifts -eq 0 -and $Health.TikFinityFeed.likeBatches -eq 0) {
+            'TikFinity Desktop connected. No gift or like events received yet.'
+        } else {
+            'TikFinity Desktop connected. Gift events: {0}. Like batches: {1}.' -f $Health.TikFinityFeed.gifts, $Health.TikFinityFeed.likeBatches
+        }
     } else { 'Streamer.bot ready' }
     if ($selected -ne $Health.GiftSource) { $message += " | Restart Companion for $name" }
     $giftInputLabel.Text = $message

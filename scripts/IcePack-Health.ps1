@@ -51,11 +51,13 @@ function Get-IcePackHealth([switch]$Hosted, [switch]$SkipEngine, [switch]$SkipBr
     $experimentalMode = if ($engineHealthy) { [string]$engine.Data.giftRcon.mode } else { 'unknown' }
     $giftSource = $null
     $giftSourceStatus = $null
+    $tikFinityFeed = $null
     $giftTest = $null
     $hostedLive = $null
     if ($engineHealthy) {
         $giftSource = if ($engine.Data.PSObject.Properties['giftSource']) { [string]$engine.Data.giftSource } else { 'streamerbot' }
         $giftSourceStatus = if ($engine.Data.PSObject.Properties['giftSourceStatus']) { [string]$engine.Data.giftSourceStatus } else { 'ready' }
+        if ($engine.Data.PSObject.Properties['tikfinityFeed']) { $tikFinityFeed = $engine.Data.tikfinityFeed }
         if ($engine.Data.PSObject.Properties['giftTest']) { $giftTest = $engine.Data.giftTest }
         if ($engine.Data.PSObject.Properties['hostedLive']) { $hostedLive = $engine.Data.hostedLive }
     }
@@ -88,6 +90,7 @@ function Get-IcePackHealth([switch]$Hosted, [switch]$SkipEngine, [switch]$SkipBr
         LegacyArmed = [bool]$legacyArmed
         GiftSource = $giftSource
         GiftSourceStatus = $giftSourceStatus
+        TikFinityFeed = $tikFinityFeed
         GiftTestReady = ($null -ne $giftTest -and $giftTest.state -notin @('unavailable','armed','sending') -and $giftSource -eq 'tikfinity')
         GiftTestMessage = $(if ($null -ne $giftTest) { [string]$giftTest.message } else { '' })
         HostedLiveEnabled = $hostedEnabled
