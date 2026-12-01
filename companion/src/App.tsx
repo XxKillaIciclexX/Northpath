@@ -25,10 +25,12 @@ type CatalogKind = 'dinosaurs' | 'items';
 type CatalogEntry = { id: string; name: string; blueprint: string | null; contentPack: string; verified: boolean; enabled: boolean; category: string; tags: string[] };
 type CatalogPack = { id: string; name: string; premium: boolean; enabledByDefault: boolean };
 const triggers = { gift: 'Gift', like: 'Likes', follow: 'New follower', 'super-fan': 'Subscribe / Super Fan' } as const;
+const likeThresholds = [25, 50, 100, 150, 250, 350, 500, 1000];
+const defaultLikeThreshold = likeThresholds[0];
 type Trigger = keyof typeof triggers;
 type ActionType = 'dinosaur' | 'item' | 'kit' | 'effect';
 type Action = { type: ActionType; catalogId: string; quantity: number; level: number; tamed: boolean; quality: number; kitId: string; announcement: string; effectId?: string; effectValue?: number | 'all' };
-type GiftRule = { id: string; giftName: string; giftId: string; enabled: boolean; action: Action; trigger?: Trigger };
+type GiftRule = { id: string; giftName: string; giftId: string; enabled: boolean; action: Action; trigger?: Trigger; likeThreshold?: number };
 type KitEntry = { id: string; action: Action };
 type Kit = { id: string; name: string; description: string; entries: KitEntry[] };
 type Config = { version: 1; rules: GiftRule[]; kits: Kit[]; serverName: string; playerId: string; preferredRegion: string };
@@ -87,7 +89,12 @@ const defaultAction = (type: ActionType = 'dinosaur'): Action => ({
   ...(type === 'effect' ? { effectId: 'launch' } : {}),
 });
 const ruleTrigger = (rule: GiftRule) => rule.trigger ?? 'gift';
-const ruleLabel = (rule: GiftRule) => ruleTrigger(rule) === 'gift' ? rule.giftName || 'Unnamed gift' : triggers[ruleTrigger(rule)];
+const ruleLabel = (rule: GiftRule) => {
+  const trigger = ruleTrigger(rule);
+  if (trigger === 'gift') return rule.giftName || 'Unnamed gift';
+  if (trigger === 'like') return `Every ${rule.likeThreshold ?? defaultLikeThreshold} likes`;
+  return triggers[trigger];
+};
 const initial: Config = {
   version: 1, serverName: 'My ARK server', playerId: '', preferredRegion: 'US',
   rules: [
@@ -126,6 +133,7 @@ function validDraft(x: unknown): x is AccountDraft {
     if (!r || typeof r !== 'object') return false;
     const v = r as Record<string, unknown>;
     return (v.trigger === undefined || (typeof v.trigger === 'string' && Object.keys(triggers).includes(v.trigger))) &&
+      (v.likeThreshold === undefined || (typeof v.likeThreshold === 'number' && likeThresholds.includes(v.likeThreshold))) &&
       typeof v.id === 'string' && typeof v.giftName === 'string' && v.giftName.length <= 120 && typeof v.giftId === 'string' && v.giftId.length <= 100 && typeof v.enabled === 'boolean' && validAction(v.action, true);
   }) && d.kits.every((k: unknown) => {
     if (!k || typeof k !== 'object') return false;
@@ -389,9 +397,9 @@ function App({ accountId, accountControl, connectionsPanel, renderAccountDrafts 
     ? ruleTrigger(rule) === 'gift' && rule.giftName.trim().toLowerCase() === simulationName.trim().toLowerCase()
     : ruleTrigger(rule) === simulationName));
   const simulate = () => {
-    const name = simulationSource === 'gift' ? simulationName : triggers[simulationName as Trigger];
-    if (!name) return;
     const rule = simulationSource === 'gift' || matchingRules.length === 1 ? matchingRules[0] : undefined;
+    const name = simulationSource === 'gift' ? simulationName : rule ? ruleLabel(rule) : triggers[simulationName as Trigger];
+    if (!name) return;
     const detail = rule ? displayAction(rule.action, config.kits) : matchingRules.length ? 'More than one enabled matching rule' : 'No enabled matching rule';
     const record: Preview = { time: new Date().toLocaleTimeString(), gift: name, detail, status: rule ? 'matched' : 'ignored' };
     setPreviews(prev => [record, ...prev].slice(0, 15));
@@ -475,7 +483,8 @@ function App({ accountId, accountControl, connectionsPanel, renderAccountDrafts 
               <div className="flex flex-col gap-3 sm:flex-row">
                 <select className="field flex-1" aria-label="Event to simulate" value={simulationEvent} onChange={e => setSimulationEvent(e.target.value)}>
                   <optgroup label="Gifts">{Array.from(new Set([...config.rules.filter(r => ruleTrigger(r) === 'gift').map(r => r.giftName).filter(Boolean), 'Rose', 'Galaxy', 'Lion', 'Unmapped gift'])).map(g => <option key={g} value={`gift:${g}`}>{g}</option>)}</optgroup>
-                  <optgroup label="Other TikTok events">{Object.entries(triggers).filter(([key]) => key !== 'gift').map(([key, label]) => <option key={key} value={`event:${key}`}>{label}</option>)}</optgroup>
+                  <optgroup label="Other TikTok events">{Object.entries(triggers).filter(([key]) => key !== 'gift').map(([key, label]) =>
+                    <option key={key} value={`event:${key}`}>{key === 'like' ? 'Likes milestone' : label}</option>)}</optgroup>
                 </select>
                 <button className="btn btn-ghost" onClick={simulate}><Zap size={16}/> Browser preview</button>
                 {localControlsEnabled && (
@@ -543,6 +552,12 @@ function App({ accountId, accountControl, connectionsPanel, renderAccountDrafts 
                       {Object.entries(triggers).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                     </select>
                   </label>
+                  {ruleTrigger(rule) === 'like' && <label className="text-sm text-slate-300">Likes per reward
+                    <select className="field mt-1" aria-label="Likes per reward" value={rule.likeThreshold ?? defaultLikeThreshold}
+                      onChange={event => updateRule(rule.id, { likeThreshold: Number(event.target.value) })}>
+                      {likeThresholds.map(threshold => <option key={threshold} value={threshold}>{threshold}</option>)}
+                    </select>
+                  </label>}
                   {ruleTrigger(rule) === 'gift' && <>
                     <label className="text-sm text-slate-300">Gift name<input className="field mt-1" maxLength={120} value={rule.giftName}
                       onChange={event => updateRule(rule.id, { giftName: event.target.value })}/></label>

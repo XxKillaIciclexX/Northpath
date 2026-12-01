@@ -21,7 +21,8 @@ function accountCopy({ rules, kits }: AccountDraft): AccountDraft {
     ({ type, catalogId, quantity, level, tamed, quality, kitId, announcement, effectId, effectValue });
   return {
     version: 1,
-    rules: rules.map(({ id, giftName, giftId, enabled, action, trigger }) => ({ id, giftName, giftId, enabled, trigger, action: copyAction(action) })),
+    rules: rules.map(({ id, giftName, giftId, enabled, action, trigger, likeThreshold }) =>
+      ({ id, giftName, giftId, enabled, trigger, likeThreshold, action: copyAction(action) })),
     kits: kits.map(({ id, name, description, entries }) => ({
       id, name, description, entries: entries.map(({ id, action }) => ({ id, action: copyAction(action) })),
     })),

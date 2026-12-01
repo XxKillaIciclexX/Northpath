@@ -70,16 +70,22 @@ export async function prepareWebsiteConnection(root, fetcher = fetch) {
 
   async function hostedTestTarget() {
     if (!hostedTestEnabled) return { enabled: false };
-    const status = await rpc('get_companion_relay_test_target', { p_supports_stream_events: true }, AbortSignal.timeout(5000)).catch(error => {
-      if (error.status !== 404) throw error;
-      return rpc('get_companion_relay_test_target', {}, AbortSignal.timeout(5000));
-    }).catch(() => {
-      throw Error('Hosted test setup is unavailable. Check the Companion relay migration.');
-    });
+    const capabilities = [{ p_supports_stream_events: true, p_supports_like_thresholds: true }, { p_supports_stream_events: true }, {}];
+    let status;
+    for (const options of capabilities) {
+      try {
+        status = await rpc('get_companion_relay_test_target', options, AbortSignal.timeout(5000));
+        break;
+      } catch (error) {
+        if (error.status !== 404) break;
+      }
+    }
+    if (!status) throw Error('Hosted test setup is unavailable. Check the Companion relay migrations.');
     if (!status.paired) throw Error('Pair the Windows app to your streamer account in Northpath Connections.');
     if (status.targets?.length !== 1) throw Error('Get approval for one pilot server in Northpath Connections first.');
     const { serverId, serverName, survivorId, hostedGiftIds } = status.targets[0];
-    return { enabled: true, serverId, serverName, survivorId, hostedGiftIds: Array.isArray(hostedGiftIds) ? hostedGiftIds : [] };
+    return { enabled: true, serverId, serverName, survivorId,
+      hostedGiftIds: Array.isArray(hostedGiftIds) ? hostedGiftIds.filter(id => id !== 'event:like') : [] };
   }
 
   async function armHostedTest(target, token) {

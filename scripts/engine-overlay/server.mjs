@@ -17,9 +17,11 @@ let testActionServer, testActionServerError, armedGiftTest, giftTestBusy = false
 let giftTest = { state: 'off', message: 'Arm a TikFinity test in Operations Center.' };
 let hostedLiveToken, hostedLiveBusy = false;
 let hostedGiftIds = new Set();
+let hostedLikes;
 let hostedLiveMessage = 'Hosted Live Rewards are off.';
+const likeTriggerPattern = /^event:like:(25|50|100|150|250|350|500|1000)$/;
 const streamTriggerIds = new Map([
-  ['like', 'event:like'], ['follow', 'event:follow'],
+  ['follow', 'event:follow'],
   ['subscribe', 'event:super-fan'], ['superFan', 'event:super-fan'],
 ]);
 function expire(){pending=pending.filter(x=>Date.now()-x.at<120000);if(active&&Date.now()-active.claimed>15000){log("Spawn delivery uncertain (ack timeout): "+active.source+"; not retried");active=null;autoEnabled=false;}}
@@ -91,17 +93,27 @@ function acceptTikFinityGift(data) {
 }
 
 function acceptTikFinityStreamEvent(event, data) {
-  const triggerId = streamTriggerIds.get(event);
+  const likes = event === 'like' ? hostedLikes : undefined;
+  const triggerId = likes?.triggerId ?? streamTriggerIds.get(event);
   if (!hostedLiveToken || !hostedGiftIds.has(triggerId)) return;
+  const likeCount = likes ? Number(eventId(data.likeCount)) : 0;
+  if (likes && (!Number.isSafeInteger(likeCount) || likeCount < 1)) return;
   const messageId = eventId(data.common?.msgId) || eventId(data.msgId);
   const viewerId = eventId(data.user?.userId ?? data.userId);
-  const fallbackId = event === 'like' ? eventId(data.totalLikeCount) : viewerId;
+  const fallbackId = likes ? eventId(data.totalLikeCount) : viewerId;
+  const eventType = likes ? 'event:like' : triggerId;
   // Older TikFinity payloads may omit the message ID. A cumulative like count
   // or a viewer's first follow/subscription in this session can still be deduplicated.
-  const key = messageId ? `tikfinity:${triggerId}:${messageId}` :
-    fallbackId ? `tikfinity:${triggerId}:${hostedLiveToken}:${fallbackId}` : '';
-  if (!key || seenEvent([key], seenStreamEvents)) return;
-  void forwardHostedGift(triggerId, key);
+  const keys = [messageId && `tikfinity:${eventType}:${messageId}`, (likes || !messageId) && fallbackId &&
+    `tikfinity:${eventType}:${hostedLiveToken}:${fallbackId}`].filter(Boolean);
+  if (!keys.length || seenEvent(keys, seenStreamEvents)) return;
+  if (likes) {
+    const reached = likeCount >= likes.threshold - likes.progress;
+    likes.progress = (likes.progress + likeCount % likes.threshold) % likes.threshold;
+    // Coalesce milestones from the same batch under the server's delivery cooldown.
+    if (!reached) return;
+  }
+  void forwardHostedGift(triggerId, keys[0]);
 }
 
 function connectTikFinity() {
@@ -159,10 +171,19 @@ async function readTestJson(req) {
 
 function readHostedGiftIds(giftIds) {
   if (!Array.isArray(giftIds) || giftIds.length > 500 ||
-      giftIds.some(id => typeof id !== 'string' || !/^([1-9][0-9]{0,19}|event:(like|follow|super-fan))$/.test(id))) {
+      giftIds.some(id => typeof id !== 'string' || (!/^([1-9][0-9]{0,19}|event:(follow|super-fan))$/.test(id) && !likeTriggerPattern.test(id))) ||
+      giftIds.filter(id => likeTriggerPattern.test(id)).length > 1) {
     throw Error('Invalid hosted reward triggers.');
   }
   return new Set(giftIds);
+}
+
+function setHostedGiftIds(mapped) {
+  const triggerId = [...mapped].find(id => likeTriggerPattern.test(id));
+  if (triggerId !== hostedLikes?.triggerId) {
+    hostedLikes = triggerId ? { triggerId, threshold: Number(likeTriggerPattern.exec(triggerId)[1]), progress: 0 } : undefined;
+  }
+  hostedGiftIds = mapped;
 }
 
 async function forwardHostedGift(giftId, eventKey) {
@@ -407,17 +428,18 @@ const port=3210;http.createServer(async(req,res)=>{const json=(code,obj)=>{res.w
   if (!mapped.size) throw Error('Save a supported hosted reward rule first.');
   disarmGiftTest();
   hostedLiveToken = token;
-  hostedGiftIds = mapped;
+  hostedLikes = undefined;
+  setHostedGiftIds(mapped);
   hostedLiveMessage = 'Hosted Live Rewards are on. Listening for your saved reward rules.';
   return json(200, { ok: true, hostedLive: hostedLiveStatus() });
 }else if(req.url==='/hosted-live-gifts'){
   const { token, giftIds } = await readTestJson(req);
   if (!hostedLiveToken || hostedLiveToken !== token) throw Error('Hosted Live Rewards session ended.');
-  hostedGiftIds = readHostedGiftIds(giftIds);
+  setHostedGiftIds(readHostedGiftIds(giftIds));
   return json(200, { ok: true, hostedLive: hostedLiveStatus() });
 }else if(req.url==='/hosted-live-stop'){
   hostedLiveToken = undefined;
-  hostedGiftIds.clear();
+  setHostedGiftIds(new Set());
   hostedLiveMessage = 'Hosted Live Rewards are off.';
   return json(200, { ok: true, hostedLive: hostedLiveStatus() });
 }else if(req.url==='/tikfinity-test-arm'){

@@ -28,8 +28,9 @@ const updates = [
 ];
 const giftInputUpdate = {
   path: 'server.mjs',
-  current: 'd345452c9ed15108c438d144ffb88bea72515c88b3f20e3fb21cb80d2db53579',
-  original: ['cdfb902d5cfe7aabafc295e5c659b11fdc4786508920cc0a8b6a095d70dc4a18',
+  current: '5b829184bc090fb153eb7909c789034c60e4dc7c316a89ac41786abf4b692e02',
+  original: ['d345452c9ed15108c438d144ffb88bea72515c88b3f20e3fb21cb80d2db53579',
+    'cdfb902d5cfe7aabafc295e5c659b11fdc4786508920cc0a8b6a095d70dc4a18',
     '4d48d81bb3d984513a1daae69aa266e580659ccf350259f8edda70165e9cb985',
     '59e8780acb206d4e7d2e4c5c1a36fc563efaef887b6e8dfaadd867f3685deeda',
     'fe05149327738297a566b473bab5df17e50b1faf201720681e82b818effab966',

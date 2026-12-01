@@ -30,6 +30,7 @@ const customKitsMigration = new URL('../supabase/migrations/20261125000600_add_c
 const quantitiesMigration = new URL('../supabase/migrations/20261126000100_expand_hosted_items_and_quantity_limits.sql', import.meta.url);
 const dinosaurLevelsMigration = new URL('../supabase/migrations/20261126000200_add_hosted_dinosaur_level_limits.sql', import.meta.url);
 const streamRewardsMigration = new URL('../supabase/migrations/20261130000100_add_hosted_stream_rewards.sql', import.meta.url);
+const likeThresholdsMigration = new URL('../supabase/migrations/20261130000200_add_like_reward_thresholds.sql', import.meta.url);
 const site = 'https://northpath.test';
 const fixtureKey = 'fixture-service-role';
 const env = {
@@ -155,6 +156,7 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   await db.exec(await readFile(quantitiesMigration, 'utf8'));
   await db.exec(await readFile(dinosaurLevelsMigration, 'utf8'));
   await db.exec(await readFile(streamRewardsMigration, 'utf8'));
+  await db.exec(await readFile(likeThresholdsMigration, 'utf8'));
   const supported = await db.query("select public.icepack_effective_rewards('all_supported', array[]::text[]) as ids");
   assert.deepEqual(supported.rows[0].ids, rewardCatalog.map(entry => entry.id));
   const reviewed = JSON.parse(await readFile(new URL('../companion/src/reviewed-catalog.json', import.meta.url), 'utf8'));
@@ -801,7 +803,7 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   const effectKit = bundle('stream-kit', 'Stream Kit', [stone, clear]);
   draft.kits.push(effectKit);
   draft.rules.push(
-    { trigger: 'like', enabled: true, action: freeze },
+    { trigger: 'like', likeThreshold: 50, enabled: true, action: freeze },
     { trigger: 'follow', enabled: true, action: tamed },
     { trigger: 'super-fan', enabled: true, action: { ...kit, kitId: effectKit.id } },
     { trigger: 'gift', giftId: 'event:follow', enabled: true, action: stone },
@@ -809,16 +811,32 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
     { giftId: '8841', enabled: true, action: { ...freeze, effectValue: '3' } },
   );
   await saveDraft();
-  const streamIds = (await db.query('select public.get_companion_relay_test_target($1,true) as status', [pairingSecret])).rows[0].status.targets[0].hostedGiftIds;
-  assert.deepEqual(streamIds.filter(id => id.startsWith('event:')), ['event:follow', 'event:like', 'event:super-fan']);
+  const supportedLikes = [25, 50, 100, 150, 250, 350, 500, 1000];
+  const likeFixtures = [{ trigger: 'like' }, ...supportedLikes.map(likeThreshold => ({ trigger: 'like', likeThreshold })),
+    ...[24, 75, 999, '50', null].map(likeThreshold => ({ trigger: 'like', likeThreshold }))];
+  const classified = await db.query('select public.icepack_hosted_trigger_key(rule) as id from jsonb_array_elements($1::jsonb) rule', [JSON.stringify(likeFixtures)]);
+  assert.deepEqual(classified.rows.map(row => row.id), ['event:like:25', ...supportedLikes.map(value => 'event:like:' + value), ...Array(5).fill(null)]);
+  const streamTargetIds = async () => (await db.query('select public.get_companion_relay_test_target($1,true,true) as status', [pairingSecret])).rows[0].status.targets[0].hostedGiftIds;
+  const streamIds = await streamTargetIds();
+  assert.deepEqual(streamIds.filter(id => id.startsWith('event:')), ['event:follow', 'event:like:50', 'event:super-fan']);
+  const priorStreamIds = (await db.query('select public.get_companion_relay_test_target($1,true) as status', [pairingSecret])).rows[0].status.targets[0].hostedGiftIds;
+  assert.deepEqual(priorStreamIds.filter(id => id.startsWith('event:')), ['event:follow', 'event:super-fan']);
   const legacyIds = (await db.query('select public.get_companion_relay_test_target($1) as status', [pairingSecret])).rows[0].status.targets[0].hostedGiftIds;
   assert.ok(legacyIds.every(id => /^[0-9]+$/.test(id)));
   assert.ok(!streamIds.includes('8840') && !streamIds.includes('8841'));
+  assert.equal(await authorizeSaved(giftGrant, 'event:like', 'raw like is blocked'), 'ignored');
+  assert.equal(await authorizeSaved(giftGrant, 'event:like:25', 'wrong like threshold'), 'ignored');
+  draft.rules.push({ trigger: 'like', likeThreshold: 25, enabled: true, action: freeze });
+  await saveDraft();
+  assert.ok(!(await streamTargetIds()).some(id => id.startsWith('event:like:')));
+  assert.equal(await authorizeSaved(giftGrant, 'event:like:50', 'duplicate like triggers'), 'ignored');
+  draft.rules.pop();
+  await saveDraft();
   assert.equal((await setLevelCaps('all_supported', [], { 'wild-parasaur': 59 })).status, 200);
   assert.equal(await authorizeSaved(giftGrant, 'event:follow', 'tamed exceeds inherited wild cap'), 'ignored');
   assert.equal((await setLevelCaps('all_supported', [], { 'wild-parasaur': 60 })).status, 200);
   for (const [trigger, expected] of [
-    ['event:like', 'ScriptCommand IcePackEffect,freeze,3,12345'],
+    ['event:like:50', 'ScriptCommand IcePackEffect,freeze,3,12345'],
     ['event:follow', 'ScriptCommand IcePackSpawnTamed,Parasaur,60,12345'],
     ['event:super-fan', 'ScriptCommand IcePackEffect,clear-inventory,all,12345'],
   ]) {
@@ -831,7 +849,7 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   assert.equal((await saveWhitelist(['rose-stone', 'custom-kit', 'effect:freeze'])).status, 200);
   assert.equal(await authorizeSaved(giftGrant, 'event:super-fan', 'effect denied inside kit'), 'ignored');
   assert.equal(await authorizeSaved(giftGrant, 'event:follow', 'tamed reward denied'), 'ignored');
-  assert.equal(await authorizeSaved(giftGrant, 'event:like', 'parameterized effect allowed'), 'ready');
+  assert.equal(await authorizeSaved(giftGrant, 'event:like:50', 'parameterized effect allowed'), 'ready');
 
   await db.exec("update public.icepack_relay_deliveries set created_at = clock_timestamp() - interval '2 hours'");
   const anky = 'wild-ankylosaurus';
