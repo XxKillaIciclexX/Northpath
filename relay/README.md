@@ -186,6 +186,15 @@ Hosted wild delivery uses all 537 verified rows in the reviewed creature catalog
 
 Before applying the stream rewards migration, `node scripts/Export-IcePackHostedCreatureCatalog.mjs --check` verifies the relay catalog and the SQL reward IDs against the dashboard catalog.
 
+### Send a saved rule test while offline
+
+1. Apply the [saved rule tests migration](../supabase/migrations/20261201000100_add_saved_rule_tests.sql) after the like thresholds migration, deploy the matching relay, and publish the website in Bolt.
+2. Sign in as an approved streamer, save your draft to your Northpath account, then open **Companion → Connections → Your server access**. Click **Refresh access** if you just saved changes in another tab.
+3. Select a **Saved reward rule** and click **Send saved rule test**. Check the selected reward, server, and survivor before confirming. Enabled gift, Likes, New follower, and Subscribe / Super Fan rules appear when their trigger is unique and the hosted relay supports the configured reward.
+4. Verify the reward in ARK and its **Test** entry in the owner's **Delivery history**. Each click attempts one delivery with the saved quantities, levels, effect values, and Kit steps. The owner whitelist, cooldown, and hourly limit apply. For inventory-clearing effects or Kill, use a disposable survivor.
+
+The test runs through the website and relay with TikFinity and Windows Companion closed. For Likes it sends the reward once, as if the milestone had been reached. Use the direct TikFinity feed check below to verify live event receipt and counting.
+
 ### Check the direct TikFinity feed
 
 In Windows Operations Center, **Gift source** shows whether the WebSocket is connected and how many gift and like events Companion has received since start. Test with TikFinity Desktop connected to an active TikTok LIVE. TikFinity's Actions & Events simulator can exercise TikFinity actions without publishing events to the direct feed.

@@ -187,6 +187,19 @@ export function createRelay({ config, store, connect }) {
   function simulateWebsite(actor, input) {
     const server = uuid(input.serverId, 'Select an approved server.');
     const request = uuid(input.requestId, 'Invalid test request ID.');
+    if (input.ruleTrigger !== undefined) {
+      requireInput(input.kitId === undefined && input.kitRevision === undefined && input.rewardId === undefined &&
+        input.quantity === undefined && input.level === undefined && typeof input.ruleTrigger === 'string' &&
+        /^([1-9][0-9]{0,19}|event:(follow|super-fan|like:(25|50|100|150|250|350|500|1000)))$/.test(input.ruleTrigger),
+        'Choose a saved reward rule.');
+      const revision = uuid(input.ruleRevision, 'Refresh server access and choose a saved rule.');
+      const survivorId = survivor(input.survivorId);
+      return simulate(async phase => ({
+        ...await rpc('saved_rule_delivery', { p_actor: actor, p_server: server, p_request: request, p_phase: phase,
+          p_trigger: input.ruleTrigger, p_revision: revision, p_survivor: survivorId }),
+        actor, server, request,
+      }));
+    }
     if (input.kitId !== undefined) {
       const kitId = input.kitId;
       requireInput(input.rewardId === undefined && input.quantity === undefined && input.level === undefined &&
@@ -272,7 +285,8 @@ export function createRelay({ config, store, connect }) {
       switch (input.action) {
         case 'dashboard': {
           const search = typeof input.search === 'string' ? input.search.trim().slice(0, 60) : '';
-          result = { ...await rpc('dashboard', { p_actor: actor, p_search: search }), canRegister: actor === config.ownerId };
+          const params = { p_actor: actor, p_search: search };
+          result = { ...await rpc('dashboard', { ...params, p_supports_saved_rules: true }, params), canRegister: actor === config.ownerId };
           break;
         }
         case 'register': result = await register(actor, input); break;

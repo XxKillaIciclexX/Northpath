@@ -13,6 +13,10 @@ type OwnerPolicy = Required<RewardLimits> & { policy: RewardPolicy; allowedRewar
 type Server = { id: string; name: string };
 type LinkedServer = Server & RewardLimits & { state: AccessState; survivorId: string; roseAllowed?: boolean; allowedRewardIds?: string[] };
 type SavedKit = RewardValues & { id: string; name: string; rewardIds: string[]; revision: string };
+type SavedRule = RewardValues & {
+  triggerId: string; label: string; revision: string; rewardId: string;
+  kitName: string | null; kitRewardIds: string[] | null;
+};
 type TestReward = { rewardId?: string; kitId?: string; kitRevision?: string; quantity?: number; level?: number };
 type OwnerServer = Server & RewardLimits & {
   listed: boolean;
@@ -32,6 +36,7 @@ type Dashboard = {
   linked: LinkedServer[];
   results: Server[];
   savedKits?: SavedKit[];
+  savedRules?: SavedRule[];
 };
 type Props = { token: string; relayUrl: string };
 
@@ -441,6 +446,30 @@ function HostedRewardTest({ server, kits, busy, send }: {
   </div>;
 }
 
+function SavedRuleTest({ server, rules, busy, send }: {
+  server: LinkedServer; rules: SavedRule[]; busy: boolean; send: (rule: SavedRule) => void;
+}) {
+  const [selected, setSelected] = useState('');
+  const rule = rules.find(candidate => candidate.triggerId === selected) ?? rules[0];
+  if (!rule) return <p className="text-sm text-slate-300">Save an enabled rule with a unique trigger and a hosted reward to test it here.</p>;
+  const label = (entry: SavedRule) => entry.label + ' → ' + (entry.kitName ?? rewardLabel(entry.rewardId, entry));
+  const steps = rule.kitRewardIds?.map(id => rewardLabel(id, rule)).join(' + ');
+  return <div className="min-w-0 space-y-2">
+    <div className="flex flex-wrap items-end gap-2">
+      <label className="min-w-0 max-w-full">Saved reward rule
+        <select className={field + ' max-w-full'} disabled={busy} value={rule.triggerId} onChange={event => setSelected(event.target.value)}>
+          {rules.map(entry => <option key={entry.triggerId} value={entry.triggerId}>{label(entry)}</option>)}
+        </select>
+      </label>
+      <button type="button" className="btn btn-primary" disabled={busy} onClick={() => {
+        const details = label(rule) + (steps ? '\n' + steps : '');
+        if (window.confirm(`${details}\n\nSend one test to survivor ${server.survivorId} on ${server.name}? This delivers the reward in ARK.`)) send(rule);
+      }}>Send saved rule test</button>
+    </div>
+    {steps && <p className="text-sm text-slate-300">{steps}</p>}
+  </div>;
+}
+
 async function relay<T>({ token, relayUrl }: Props, payload: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   const timeout = AbortSignal.timeout(30000);
   const response = await fetch(new URL('/v1/pilot', relayUrl), {
@@ -647,8 +676,13 @@ export default function RelayRegistry({ token, relayUrl }: Props) {
       <ul className="divide-y divide-slate-700">
         {dashboard.linked.map(server => <li key={server.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
           <div><p>{server.name}</p><p className="text-sm text-slate-300">Survivor {server.survivorId} · {server.state}</p></div>
-          {server.state === 'approved' && <HostedRewardTest server={server} kits={dashboard.savedKits ?? []} busy={busy}
-            send={test => void run({ action: 'simulate', serverId: server.id, requestId: crypto.randomUUID(), ...test })} />}
+          {server.state === 'approved' && <div className="min-w-0 max-w-full space-y-4">
+            {dashboard.savedRules && <SavedRuleTest server={server} rules={dashboard.savedRules} busy={busy}
+              send={rule => void run({ action: 'simulate', serverId: server.id, requestId: crypto.randomUUID(),
+                ruleTrigger: rule.triggerId, ruleRevision: rule.revision, survivorId: server.survivorId })} />}
+            <HostedRewardTest server={server} kits={dashboard.savedKits ?? []} busy={busy}
+              send={test => void run({ action: 'simulate', serverId: server.id, requestId: crypto.randomUUID(), ...test })} />
+          </div>}
         </li>)}
       </ul>
       <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void run({ action: 'dashboard' })}>Refresh access</button>
