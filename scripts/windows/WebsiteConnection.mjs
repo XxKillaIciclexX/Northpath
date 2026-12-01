@@ -96,6 +96,38 @@ export async function prepareWebsiteConnection(root, fetcher = fetch) {
     if (armed !== true) throw Error('Check the approved server, Survivor ID, and owner reward policy in Northpath Connections before arming again.');
   }
 
+  async function readSimulatorRules(target) {
+    const result = await rpc('get_companion_simulator_rules', { p_server: target.serverId, p_survivor: target.survivorId },
+      AbortSignal.timeout(5000)).catch(() => { throw Error('Install the TikFinity simulator migrations in Supabase.'); });
+    if (!result?.revision || !Array.isArray(result.rules) || !result.rules.length) {
+      throw Error('Save enabled hosted reward rules to your account and check your approved survivor.');
+    }
+    return result;
+  }
+
+  async function sendSimulatorReward(target, revision, triggerId, requestId) {
+    try {
+      const response = await fetcher(new URL('/v1/simulator-reward', relayUrl), {
+        method: 'POST', headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ serverId: target.serverId, survivorId: target.survivorId, revision, triggerId, requestId }),
+        signal: AbortSignal.timeout(28000), redirect: 'error',
+      });
+      const result = await response.json();
+      if (response.status === 404 && result?.error === 'Unknown relay route.') {
+        return { state: 'blocked', message: 'Update the Northpath relay to enable TikFinity simulator tests.' };
+      }
+      if (response.status === 409 && /saved rules changed|linked survivor changed/i.test(result?.error ?? '')) {
+        return { state: 'blocked', message: 'The saved rules or survivor changed. Stop and restart Simulator Tests.' };
+      }
+      if (!response.ok && typeof result?.error === 'string') return { state: 'blocked', message: result.error };
+      if (result?.state === 'acknowledged') return { state: 'sent', message: 'ARK acknowledged the simulated reward. Verify it in game.' };
+      if (result?.acknowledged > 0) return {
+        state: 'unconfirmed', message: `ARK acknowledged ${result.acknowledged} of ${result.total} Kit steps. Check delivery history.`,
+      };
+    } catch { /* A lost response can follow delivery. */ }
+    return { state: 'unconfirmed', message: 'Simulated reward delivery is unconfirmed. Check ARK and the owner’s delivery history.' };
+  }
+
   function authorizeLiveGift(target, token, eventHash, giftId) {
     return rpc('authorize_companion_draft_gift', {
       p_server: target.serverId, p_survivor: target.survivorId, p_event_hash: eventHash, p_gift: giftId,
@@ -198,6 +230,7 @@ export async function prepareWebsiteConnection(root, fetcher = fetch) {
 
   return {
     pairingCode, start, readDraft, readSyncDraft, reportSync, hostedTestTarget, armHostedTest, authorizeLiveGift,
+    readSimulatorRules, sendSimulatorReward,
     sendHostedTest: token => sendHostedReward(token),
     sendLiveGift: token => sendHostedReward(token, true),
   };

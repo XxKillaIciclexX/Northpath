@@ -305,13 +305,14 @@ $giftInputCard = New-Card $content 'Gift source'
 $giftInputLabel = New-Text 'Checking gift source...' 10 $false $theme.Muted
 $giftInputLabel.MaximumSize = [System.Drawing.Size]::new(415, 0)
 Add-Row $giftInputCard $giftInputLabel
-$armGiftTestButton = New-ActionButton 'Arm TikFinity test gift'
 if ($streamer) {
     $giftTestLabel = New-Text '' 10 $false $theme.Muted
     $giftTestLabel.MaximumSize = [System.Drawing.Size]::new(415, 0)
     Add-Row $giftInputCard $giftTestLabel
-    Add-ActionRow $giftInputCard @($armGiftTestButton)
+    $simulatorButton = New-ActionButton 'Start Simulator Tests' 'Primary'
+    Add-ActionRow $giftInputCard @($simulatorButton)
 } else {
+    $armGiftTestButton = New-ActionButton 'Arm TikFinity test gift'
     $directGiftButton = New-ActionButton 'Use direct TikFinity'
     $streamerBotGiftButton = New-ActionButton 'Use Streamer.bot'
     Add-ActionRow $giftInputCard @($directGiftButton, $streamerBotGiftButton)
@@ -403,6 +404,7 @@ function Test-IcePackServiceOwned([string]$Name) {
 
 $script:hasOwnedService = $false
 $script:stopRules = $false
+$script:simulatorEnabled = $false
 $script:syncEnabled = $false
 
 function Refresh-IcePackStatus {
@@ -454,10 +456,12 @@ function Refresh-IcePackStatus {
             ($validSettings -and $health.TargetLoaded -and $health.RewardLanesOff))
         $survivorButton.Enabled = $bridgeActionsReady -and $health.RewardLanesOff
         $websiteCodeButton.Enabled = $bridgeActionsReady
-        $armGiftTestButton.Enabled = $bridgeActionsReady -and $health.RewardLanesOff -and $health.GiftTestReady
+        $script:simulatorEnabled = $health.SimulatorEnabled
+        Set-ActionToggle $simulatorButton $script:simulatorEnabled 'Start Simulator Tests' 'Stop Simulator Tests'
+        $simulatorButton.Enabled = $bridgeActionsReady -and ($health.SimulatorReady -or $script:simulatorEnabled)
         $giftTestLabel.Text = if ($health.HostedLiveEnabled -or $health.HostedLiveMessage -like '*because server approval*') {
             $health.HostedLiveMessage
-        } elseif ($engineReady) { $health.GiftTestMessage } else { '' }
+        } elseif ($engineReady) { $health.SimulatorMessage } else { '' }
         if ($engineReady) { Update-IcePackGiftSourceLabel $health } else { $giftInputLabel.Text = 'Start Companion for TikFinity Desktop.' }
         $script:syncEnabled = $false
         $syncButton.Enabled = $false
@@ -761,28 +765,29 @@ if ($streamer) {
         } finally { $dialog.Dispose() }
     })
 }
-$armGiftTestButton.Add_Click({
-    try {
-        $useHosted = $streamer
-        if ($streamer) {
-            $localConfigured = $false
-            try { $localConfigured = $null -ne (Read-IcePackServerSettings) } catch {}
-            if ($localConfigured) {
-                $routeMessage = "Use your Northpath server approval?`nYes for Hosted Rose test. No for direct ARK connection."
-                $route = [System.Windows.Forms.MessageBox]::Show($form, $routeMessage, 'TikFinity test route', 'YesNoCancel', 'Question', 'Button1')
-                if ($route -eq 'Cancel') { return }
-                $useHosted = $route -eq 'Yes'
+if ($streamer) {
+    $simulatorButton.Add_Click({
+        try {
+            if ($script:simulatorEnabled) {
+                $result = Invoke-IcePackBridgeAction 'operations/stop-tikfinity-simulator'
+            } else {
+                $target = Invoke-IcePackBridgeAction 'operations/hosted-test-target'
+                if (-not $target.enabled) { throw 'Hosted rewards are unavailable. Check the Northpath website relay configuration.' }
+                $confirm = "Start simulator tests for survivor $($target.survivorId) on $($target.serverName)? TikFinity's mapped actions deliver your saved rewards in ARK. Stop simulator tests before going live."
+                if ([System.Windows.Forms.MessageBox]::Show($form, $confirm, 'TikFinity simulator', 'YesNo', 'Question', 'Button2') -ne 'Yes') { return }
+                $result = Invoke-IcePackBridgeAction 'operations/start-tikfinity-simulator' @{
+                    serverId = $target.serverId; survivorId = $target.survivorId; confirmation = 'START TIKFINITY SIMULATOR'
+                }
             }
+            Refresh-IcePackStatus
+            $statusLabel.Text = $result.message
+        } catch {
+            [void][System.Windows.Forms.MessageBox]::Show($form, $_.Exception.Message, 'TikFinity simulator', 'OK', 'Warning')
         }
-        if ($useHosted) {
-            $target = Invoke-IcePackBridgeAction 'operations/hosted-test-target'
-            if (-not $target.enabled) { throw 'The Northpath website has not enabled hosted tests. Check the website relay configuration.' }
-            $confirm = "Allow one TikFinity test to send 5 Stone to survivor $($target.survivorId) on $($target.serverName)? The test expires after two minutes."
-            if ([System.Windows.Forms.MessageBox]::Show($form, $confirm, 'Arm hosted Rose test', 'YesNo', 'Question', 'Button2') -ne 'Yes') { return }
-            $result = Invoke-IcePackBridgeAction 'operations/arm-hosted-tikfinity-test' @{
-                serverId = $target.serverId; survivorId = $target.survivorId; confirmation = 'ARM HOSTED ROSE'
-            }
-        } else {
+    })
+} else {
+    $armGiftTestButton.Add_Click({
+        try {
             Add-Type -AssemblyName Microsoft.VisualBasic
             $gift = [Microsoft.VisualBasic.Interaction]::InputBox(
                 'Enter the name or ID of an enabled rule with one reward command.', 'Arm TikFinity test gift'
@@ -791,15 +796,13 @@ $armGiftTestButton.Add_Click({
             $confirm = "Allow one TikFinity action to send the $gift reward to your saved survivor in ARK? The test expires after two minutes."
             if ([System.Windows.Forms.MessageBox]::Show($form, $confirm, 'Arm TikFinity test gift', 'YesNo', 'Question', 'Button2') -ne 'Yes') { return }
             $result = Invoke-IcePackBridgeAction 'operations/arm-tikfinity-test' @{ gift = $gift; confirmation = 'ARM TIKFINITY TEST' }
+            Refresh-IcePackStatus
+            $statusLabel.Text = $result.message
+            [void][System.Windows.Forms.MessageBox]::Show($form, $result.message, 'TikFinity test gift', 'OK', 'Information')
+        } catch {
+            [void][System.Windows.Forms.MessageBox]::Show($form, $_.Exception.Message, 'TikFinity test gift', 'OK', 'Warning')
         }
-        Refresh-IcePackStatus
-        $statusLabel.Text = $result.message
-        [void][System.Windows.Forms.MessageBox]::Show($form, $result.message, 'TikFinity test gift', 'OK', 'Information')
-    } catch {
-        [void][System.Windows.Forms.MessageBox]::Show($form, $_.Exception.Message, 'TikFinity test gift', 'OK', 'Warning')
-    }
-})
-if (-not $streamer) {
+    })
     $giftTestStatusButton.Add_Click({
         try {
             $result = Invoke-IcePackBridgeAction 'operations/tikfinity-test-status'

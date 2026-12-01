@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { prepareWebsiteConnection } from '../scripts/windows/WebsiteConnection.mjs';
+import { createDesktopOperations } from '../companion/agent-bridge/operations.mjs';
 
 test('the pilot falls back to local preview when the website has no public relay config', async () => {
   const root = await mkdtemp(join(tmpdir(), 'website-unconfigured-'));
@@ -99,4 +100,53 @@ test('Operations Center reports survivor readiness without sending an ID or taki
     close?.();
     await rm(root, { recursive: true });
   }
+});
+
+test('simulator tests use the approved survivor and saved draft revision for mapped actions', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'website-simulator-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const serverId = '11111111-0000-4000-8000-000000000001';
+  const revision = '11111111-0000-4000-8000-000000000002';
+  const requestId = '11111111-0000-4000-8000-000000000003';
+  const survivorId = '12345';
+  const rules = [{ triggerId: 'event:like:50', label: 'Every 50 likes' }];
+  const posts = [];
+  let token, enabled = false;
+  const idle = { mode: 'off', queued: 0, inflight: false };
+  const connection = await prepareWebsiteConnection(root, async (input, request) => {
+    const url = new URL(input);
+    if (url.hostname === 'northpath.ai') return Response.json({
+      supabaseUrl: 'https://example.supabase.co', publishableKey: 'sb_publishable_fixture', relayUrl: 'https://relay.northpath.test',
+    });
+    const payload = JSON.parse(request.body);
+    if (url.pathname.endsWith('/get_companion_relay_test_target')) {
+      return Response.json({ paired: true, targets: [{ serverId, serverName: 'Test ARK', survivorId, hostedGiftIds: ['event:like:50'] }] });
+    }
+    if (url.pathname.endsWith('/get_companion_simulator_rules')) {
+      assert.equal(payload.p_server, serverId);
+      assert.equal(payload.p_survivor, survivorId);
+      return Response.json({ revision, rules });
+    }
+    assert.equal(url.href, 'https://relay.northpath.test/v1/simulator-reward');
+    assert.equal(request.headers.Authorization, 'Bearer ' + await readFile(join(root, 'website-device.key'), 'utf8'));
+    posts.push(payload);
+    return Response.json({ state: 'acknowledged' });
+  });
+  const run = createDesktopOperations({
+    connectWebsite: async () => connection,
+    readEngineState: async () => ({ tikfinitySimulator: { enabled }, customRules: idle, giftRcon: idle,
+      armed: false, autoEnabled: false, pending: 0, rewardPending: 0, active: null }),
+    enginePost: async (path, body) => {
+      enabled = path === '/tikfinity-simulator-start';
+      if (enabled) { token = body.token; assert.deepEqual(body.rules, rules); }
+      else assert.equal(path, '/tikfinity-simulator-stop');
+      return { tikfinitySimulator: { enabled } };
+    },
+  });
+  assert.deepEqual(await run('start-tikfinity-simulator', { serverId, survivorId, confirmation: 'START TIKFINITY SIMULATOR' }), { enabled: true });
+  assert.equal((await run.forwardSimulatorReward(token, 'event:like:25', requestId)).state, 'blocked');
+  assert.equal((await run.forwardSimulatorReward(token, 'event:like:50', requestId)).state, 'sent');
+  assert.deepEqual(posts, [{ serverId, survivorId, revision, triggerId: 'event:like:50', requestId }]);
+  await run('stop-tikfinity-simulator', {});
+  assert.equal((await run.forwardSimulatorReward(token, 'event:like:50', requestId)).state, 'stopped');
 });

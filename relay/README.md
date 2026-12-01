@@ -57,6 +57,8 @@ For a Railway service rooted at `relay/`, install with `npm ci --omit=dev` and s
 
 ## Test from TikFinity Desktop
 
+The steps below cover the older one-shot test. The current Windows Streamer app tests saved rules using [TikFinity’s Event Simulator](#test-your-saved-rules-with-tikfinitys-event-simulator).
+
 1. In the same **Supabase → SQL Editor**, run [the Companion relay test migration](../supabase/migrations/20261125000100_create_companion_relay_tests.sql). This uses the existing website pairing. Keep the server and permissions from the earlier relay pilot.
 2. In Railway, deploy the latest `development` commit to the existing relay and verify its `/health` URL returns `{"ok":true}`. In Bolt, build and publish `development` with both `VITE_SUPABASE_COMPANION_LINK_ENABLED=true` and your existing `VITE_ICEPACK_RELAY_URL`. The existing Windows pairing settings URL will include the relay address.
 3. From the Northpath checkout in Windows PowerShell, build the updated streamer installer:
@@ -186,14 +188,13 @@ Hosted wild delivery uses all 537 verified rows in the reviewed creature catalog
 
 Before applying the stream rewards migration, `node scripts/Export-IcePackHostedCreatureCatalog.mjs --check` verifies the relay catalog and the SQL reward IDs against the dashboard catalog.
 
-### Send a saved rule test while offline
+### Test your saved rules with TikFinity's Event Simulator
 
-1. Apply the [saved rule tests migration](../supabase/migrations/20261201000100_add_saved_rule_tests.sql) after the like thresholds migration, deploy the matching relay, and publish the website in Bolt.
-2. Sign in as an approved streamer, save your draft to your Northpath account, then open **Companion → Connections → Your server access**. Click **Refresh access** if you just saved changes in another tab.
-3. Select a **Saved reward rule** and click **Send saved rule test**. Check the selected reward, server, and survivor before confirming. Enabled gift, Likes, New follower, and Subscribe / Super Fan rules appear when their trigger is unique and the hosted relay supports the configured reward.
-4. Verify the reward in ARK and its **Test** entry in the owner's **Delivery history**. Each click attempts one delivery with the saved quantities, levels, effect values, and Kit steps. The owner whitelist, cooldown, and hourly limit apply. For inventory-clearing effects or Kill, use a disposable survivor.
-
-The test runs through the website and relay with TikFinity and Windows Companion closed. For Likes it sends the reward once, as if the milestone had been reached. Use the direct TikFinity feed check below to verify live event receipt and counting.
+1. Apply [the saved rule recipe migration](../supabase/migrations/20261201000100_add_saved_rule_tests.sql) if it is pending, then [the simulator migration](../supabase/migrations/20261201000200_add_tikfinity_simulator_delivery.sql). Deploy the matching relay and rebuild the Windows Streamer installer. The website is used to save your account draft and manage access.
+2. Save an enabled rule for each trigger you want to test. Open **Ice Pack Companion Streamer** and **TikFinity Desktop** on the same PC while offline. In **Gift source**, click **Start Simulator Tests** and confirm your approved server and survivor.
+3. In TikFinity **Actions & Events**, create or edit an action with **Third-Party Action → Ice Pack Companion Simulator**. Choose the saved rule, such as **Rose**, and link the action to the corresponding event, such as **Gift (specific gift) → Rose**. Choose one action per event. For gift streaks use the setting that runs the action once when the streak finishes.
+4. Scroll to **Event Simulator** and use **Simulate Gift** for Rose, **Simulate Follow**, **Simulate Subscribe / Super Fan**, or **Simulate 15 Likes**. For Likes, map **Likes (taps)** to **Likes batch** and select the minimum if TikFinity prompts for a tap count. Each simulated batch goes through your saved threshold. With a 25-like rule, one 15-like batch delivers nothing and the second attempts the same saved reward as live, leaving five likes toward the next milestone.
+5. Check the reward in ARK and the owner’s **Delivery history** for **Test · ARK acknowledged**. Server approval, owner limits, and the delivery cooldown still apply. If you save different rules, stop and restart **Simulator Tests** to load the new saved revision. Leave the simulator off when you stream and use **Start Live Rewards** for live input.
 
 ### Check the direct TikFinity feed
 

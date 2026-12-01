@@ -32,6 +32,7 @@ const dinosaurLevelsMigration = new URL('../supabase/migrations/20261126000200_a
 const streamRewardsMigration = new URL('../supabase/migrations/20261130000100_add_hosted_stream_rewards.sql', import.meta.url);
 const likeThresholdsMigration = new URL('../supabase/migrations/20261130000200_add_like_reward_thresholds.sql', import.meta.url);
 const savedRuleTestsMigration = new URL('../supabase/migrations/20261201000100_add_saved_rule_tests.sql', import.meta.url);
+const simulatorDeliveryMigration = new URL('../supabase/migrations/20261201000200_add_tikfinity_simulator_delivery.sql', import.meta.url);
 const site = 'https://northpath.test';
 const fixtureKey = 'fixture-service-role';
 const env = {
@@ -78,7 +79,7 @@ function fakeRcon(commands, sessions) {
 
 const actors = new Map([['owner-token', owner], ['streamer-token', streamer], ['outsider-token', outsider]]);
 const argumentsFor = {
-  dashboard: ['p_actor', 'p_search', 'p_supports_saved_rules'],
+  dashboard: ['p_actor', 'p_search'],
   register: ['p_actor', 'p_name', 'p_listed', 'p_limit', 'p_envelope'],
   manage: ['p_actor', 'p_server', 'p_action', 'p_streamer', 'p_value'],
   delivery: ['p_actor', 'p_server', 'p_request', 'p_phase'],
@@ -89,12 +90,12 @@ const argumentsFor = {
   catalog_delivery: ['p_actor', 'p_server', 'p_request', 'p_phase', 'p_reward', 'p_quantity', 'p_level'],
   finish_catalog: ['p_actor', 'p_server', 'p_request', 'p_reward', 'p_state', 'p_acknowledged'],
   saved_kit_delivery: ['p_actor', 'p_server', 'p_request', 'p_phase', 'p_kit_id', 'p_revision', 'p_supports_quantities', 'p_supports_levels'],
-  saved_rule_delivery: ['p_actor', 'p_server', 'p_request', 'p_phase', 'p_trigger', 'p_revision', 'p_survivor'],
   hosted_gift_delivery: ['p_token_hash', 'p_owner', 'p_phase', 'p_request', 'p_supports_quantities', 'p_supports_levels'],
+  simulator_delivery: ['p_device_secret', 'p_owner', 'p_server', 'p_request', 'p_phase', 'p_trigger', 'p_revision', 'p_survivor'],
   finish: ['p_actor', 'p_server', 'p_request', 'p_state'],
 };
 
-function fakeSupabase(db, hasLevelMigration, hasSavedRuleMigration) {
+function fakeSupabase(db, hasLevelMigration) {
   return createHttpServer(async (request, response) => {
     const send = (status, result) => response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(result));
     try {
@@ -109,9 +110,6 @@ function fakeSupabase(db, hasLevelMigration, hasSavedRuleMigration) {
       for await (const chunk of request) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks));
       if (!hasLevelMigration() && Object.hasOwn(body, 'p_supports_levels')) return send(404, { code: 'PGRST202' });
-      if (!hasSavedRuleMigration() && (name === 'saved_rule_delivery' || Object.hasOwn(body, 'p_supports_saved_rules'))) {
-        return send(404, { code: 'PGRST202' });
-      }
       const keys = argumentsFor[name].filter(key => Object.hasOwn(body, key));
       const result = await db.transaction(async tx => {
         await tx.exec('set local role service_role');
@@ -162,6 +160,8 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   await db.exec(await readFile(dinosaurLevelsMigration, 'utf8'));
   await db.exec(await readFile(streamRewardsMigration, 'utf8'));
   await db.exec(await readFile(likeThresholdsMigration, 'utf8'));
+  await db.exec(await readFile(savedRuleTestsMigration, 'utf8'));
+  await db.exec(await readFile(simulatorDeliveryMigration, 'utf8'));
   const supported = await db.query("select public.icepack_effective_rewards('all_supported', array[]::text[]) as ids");
   assert.deepEqual(supported.rows[0].ids, rewardCatalog.map(entry => entry.id));
   const reviewed = JSON.parse(await readFile(new URL('../companion/src/reviewed-catalog.json', import.meta.url), 'utf8'));
@@ -187,8 +187,7 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   const rconSessions = [];
   const rconPort = await listen(t, fakeRcon(commands, rconSessions));
   let hasLevelMigration = true;
-  let hasSavedRuleMigration = false;
-  const backendPort = await listen(t, fakeSupabase(db, () => hasLevelMigration, () => hasSavedRuleMigration));
+  const backendPort = await listen(t, fakeSupabase(db, () => hasLevelMigration));
   const config = readConfig({ ...env, SUPABASE_URL: 'http://127.0.0.1:' + backendPort });
   let pauseConnection;
   let releaseConnection;
@@ -872,85 +871,49 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   assert.equal((await sendSaved(giftGrant)).status, 200);
   assert.equal(commands.at(-1), 'ScriptCommand IcePackSpawn,Pyromane,25,12345');
 
+  draft.rules.push({ giftId: '5655', giftName: 'Rose', enabled: true, action: { ...stone, quantity: 12 } });
+  const revisionForSimulator = await saveDraft();
   assert.equal((await api('streamer-token', 'dashboard')).body.savedRules, undefined);
-  await db.exec(await readFile(savedRuleTestsMigration, 'utf8'));
-  hasSavedRuleMigration = true;
-  for (const role of ['anon', 'authenticated']) {
-    await assert.rejects(db.transaction(async tx => {
-      await tx.exec('set local role ' + role);
-      await tx.query("select public.icepack_relay_dashboard($1,'',true)", [streamer]);
-    }), /permission denied/);
-    await assert.rejects(db.transaction(async tx => {
-      await tx.exec('set local role ' + role);
-      await tx.query("select public.icepack_relay_saved_rule_delivery($1,$2,$3,'reserve','5655',$4,'12345')",
-        [streamer, serverId, crypto.randomUUID(), crypto.randomUUID()]);
-    }), /permission denied/);
-  }
-  draft.rules.push({ giftId: '5655', giftName: 'Rose', enabled: true, action: { ...stone, quantity: 12 } },
-    { giftId: '5656', giftName: 'Disabled fixture', enabled: false, action: stone });
-  revision = await saveDraft();
-  const savedRules = async (token = 'streamer-token') => (await api(token, 'dashboard')).body.savedRules;
-  const listedRules = await savedRules();
-  assert.deepEqual(await savedRules('outsider-token'), []);
-  assert.ok(!listedRules.some(rule => ['5656', '8823', '8840', '8841'].includes(rule.triggerId)));
-  const roseRule = listedRules.find(rule => rule.triggerId === '5655');
-  assert.deepEqual(roseRule, { triggerId: '5655', label: 'Rose', revision, rewardId: 'rose-stone',
-    kitRewardIds: null, kitName: null, itemQuantities: { 'rose-stone': 12 }, dinosaurLevels: {} });
-  assert.equal(listedRules.find(rule => rule.triggerId === 'event:like:50').label, 'Every 50 likes');
-  draft.rules.push({ trigger: 'like', likeThreshold: 25, enabled: true, action: freeze });
-  revision = await saveDraft();
-  assert.ok(!(await savedRules()).some(rule => rule.triggerId.startsWith('event:like:')));
-  draft.rules.pop();
-  revision = await saveDraft();
-  const ruleTest = ruleTrigger => ({ serverId, requestId: crypto.randomUUID(), ruleTrigger, ruleRevision: revision, survivorId: '12345' });
-  const beforeTests = commands.length;
-  assert.equal((await api('outsider-token', 'simulate', ruleTest('5655'))).status, 403);
-  assert.equal((await deliver({ ...ruleTest('5655'), survivorId: '54321' })).status, 409);
-  assert.equal((await deliver({ ...ruleTest('5655'), ruleRevision: roseRule.revision })).status, 409);
-  assert.equal((await deliver({ ...ruleTest('5655'), rewardId: 'wild-dodo' })).status, 400);
-  assert.equal((await deliver(ruleTest('5656'))).status, 409);
-  assert.equal((await deliver(ruleTest('event:like:25'))).status, 409);
-  assert.match((await deliver(ruleTest('5655'))).body.error, /owner whitelist/);
-  assert.equal((await setLevelCaps('all_supported', [], { 'wild-parasaur': 59 })).status, 200);
-  assert.match((await deliver(ruleTest('event:follow'))).body.error, /dinosaur level limit/);
-  assert.equal(commands.length, beforeTests);
-  assert.equal((await setLevelCaps('all_supported', [], { 'wild-parasaur': 60 })).status, 200);
-  await liftCooldown();
-  const roseTest = ruleTest('5655');
-  assert.deepEqual(await deliver(roseTest), { status: 200, body: { state: 'acknowledged', rewardId: 'rose-stone',
-    acknowledged: 1, total: 1, itemQuantities: { 'rose-stone': 12 } } });
-  assert.equal(commands.at(-1), commands[0].replace(' 5 0 0', ' 12 0 0'));
-  assert.equal((await deliver(roseTest)).status, 409);
-  assert.equal((await deliver(ruleTest('event:like:50'))).status, 429);
-  for (const [trigger, expected, total] of [
-    ['event:like:50', 'ScriptCommand IcePackEffect,freeze,3,12345', 1],
-    ['event:follow', 'ScriptCommand IcePackSpawnTamed,Parasaur,60,12345', 1],
-    ['event:super-fan', 'ScriptCommand IcePackEffect,clear-inventory,all,12345', 2],
-  ]) {
-    await liftCooldown();
-    const test = ruleTest(trigger);
-    const { status, body } = await deliver(test);
-    assert.equal(status, 200);
-    assert.equal(body.acknowledged, total);
-    assert.equal(commands.at(-1), expected);
-    const receipt = (await ownerDashboard()).history.find(row => row.requestId === test.requestId);
-    assert.equal(receipt.source, 'test');
-    assert.equal(receipt.state, 'acknowledged');
-  }
-  assert.equal(commands.length, beforeTests + 5);
-
-  await liftCooldown();
-  const reachedTest = new Promise(resolve => {
-    pauseConnection = () => new Promise(release => { releaseConnection = release; resolve(); });
+  assert.equal((await deliver({ serverId, requestId: crypto.randomUUID(), ruleTrigger: '5655', ruleRevision: revisionForSimulator })).status, 400);
+  const simulatorRules = secret => db.transaction(async tx => {
+    await tx.exec('set local role anon');
+    return (await tx.query('select public.get_companion_simulator_rules($1,$2,$3) as result', [secret, serverId, '12345'])).rows[0].result;
   });
-  const staleTest = deliver(ruleTest('5655'));
-  await Promise.race([reachedTest, staleTest.then(() => assert.fail('Rule test did not reach RCON authentication.'))]);
-  try {
-    draft.rules.find(rule => rule.giftId === '5655').action.quantity = 20;
-    revision = await saveDraft();
-  } finally {
-    releaseConnection();
+  assert.equal(await simulatorRules('0'.repeat(64)), null);
+  const simulator = await simulatorRules(pairingSecret);
+  assert.equal(simulator.revision, revisionForSimulator);
+  assert.ok(simulator.rules.some(rule => rule.triggerId === '5655' && rule.label === 'Rose'));
+  assert.ok(simulator.rules.some(rule => rule.triggerId === 'event:like:50' && rule.label === 'Every 50 likes'));
+  assert.ok(!simulator.rules.some(rule => ['8823','8840','8841'].includes(rule.triggerId)));
+  const simulatorRequest = triggerId => ({ serverId, triggerId, revision: revisionForSimulator, survivorId: '12345', requestId: crypto.randomUUID() });
+  const simulate = (input, secret = pairingSecret, origin) => fetch('http://127.0.0.1:' + port + '/v1/simulator-reward', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json', ...(origin && { Origin: origin }) },
+    body: JSON.stringify(input),
+  });
+  assert.equal((await simulate(simulatorRequest('5655'), pairingSecret, site)).status, 401);
+  assert.equal((await simulate(simulatorRequest('5655'), '0'.repeat(64))).status, 403);
+  assert.equal((await simulate({ ...simulatorRequest('5655'), survivorId: '54321' })).status, 409);
+  assert.equal((await simulate({ ...simulatorRequest('5655'), revision: crypto.randomUUID() })).status, 409);
+  assert.equal((await simulate(simulatorRequest('event:like:25'))).status, 409);
+  assert.equal((await simulate(simulatorRequest('5655'))).status, 403);
+  assert.equal((await setLevelCaps('all_supported', [], { 'wild-parasaur': 60 })).status, 200);
+  await db.exec("update public.icepack_relay_deliveries set created_at = clock_timestamp() - interval '2 hours'");
+  for (const [triggerId, count] of [['5655',1], ['event:like:50',1], ['event:follow',1], ['event:super-fan',2]]) {
+    await liftCooldown();
+    const input = simulatorRequest(triggerId);
+    const before = commands.length;
+    const response = await simulate(input);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).acknowledged, count);
+    const simulatorCommands = commands.slice(before);
+    assert.equal(simulatorCommands.length, count);
+    assert.equal((await simulate(input)).status, 409);
+    assert.equal((await simulate(simulatorRequest(triggerId))).status, 429);
+    const receipt = (await ownerDashboard()).history.find(entry => entry.requestId === input.requestId);
+    assert.equal(receipt.source, 'test');
+    await liftCooldown();
+    assert.equal(await authorizeSaved(giftGrant, triggerId, 'compare simulator to live ' + triggerId), 'ready');
+    assert.equal((await sendSaved(giftGrant)).status, 200);
+    assert.deepEqual(commands.slice(before + count), simulatorCommands);
   }
-  assert.equal((await staleTest).status, 409);
-  assert.equal(commands.length, beforeTests + 5);
 });

@@ -185,21 +185,11 @@ export function createRelay({ config, store, connect }) {
   }
 
   function simulateWebsite(actor, input) {
+    if (input.ruleTrigger !== undefined || input.ruleRevision !== undefined) {
+      throw new HttpError(400, 'Use TikFinity’s Event Simulator to test a saved rule.');
+    }
     const server = uuid(input.serverId, 'Select an approved server.');
     const request = uuid(input.requestId, 'Invalid test request ID.');
-    if (input.ruleTrigger !== undefined) {
-      requireInput(input.kitId === undefined && input.kitRevision === undefined && input.rewardId === undefined &&
-        input.quantity === undefined && input.level === undefined && typeof input.ruleTrigger === 'string' &&
-        /^([1-9][0-9]{0,19}|event:(follow|super-fan|like:(25|50|100|150|250|350|500|1000)))$/.test(input.ruleTrigger),
-        'Choose a saved reward rule.');
-      const revision = uuid(input.ruleRevision, 'Refresh server access and choose a saved rule.');
-      const survivorId = survivor(input.survivorId);
-      return simulate(async phase => ({
-        ...await rpc('saved_rule_delivery', { p_actor: actor, p_server: server, p_request: request, p_phase: phase,
-          p_trigger: input.ruleTrigger, p_revision: revision, p_survivor: survivorId }),
-        actor, server, request,
-      }));
-    }
     if (input.kitId !== undefined) {
       const kitId = input.kitId;
       requireInput(input.rewardId === undefined && input.quantity === undefined && input.level === undefined &&
@@ -251,6 +241,19 @@ export function createRelay({ config, store, connect }) {
     return simulate(phase => rpc('desktop_delivery', { ...params, p_phase: phase }));
   }
 
+  function simulateTikFinity(req, input) {
+    const secret = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization ?? '')?.[1];
+    if (req.headers.origin || !secret) throw new HttpError(401, 'Start simulator tests in Windows Companion.');
+    const server = uuid(input.serverId, 'Select an approved server.');
+    const request = uuid(input.requestId, 'Invalid test request ID.');
+    const revision = uuid(input.revision, 'Restart simulator tests to load your saved draft.');
+    const survivorId = survivor(input.survivorId);
+    requireInput(typeof input.triggerId === 'string' &&
+      /^([1-9][0-9]{0,19}|event:(follow|super-fan|like:(25|50|100|150|250|350|500|1000)))$/.test(input.triggerId), 'Choose a saved rule.');
+    return simulate(phase => rpc('simulator_delivery', { p_device_secret: secret, p_owner: config.ownerId,
+      p_server: server, p_request: request, p_phase: phase, p_trigger: input.triggerId, p_revision: revision, p_survivor: survivorId }));
+  }
+
   return createServer({ requestTimeout: 15000, headersTimeout: 5000 }, async (request, response) => {
     const send = (status, result) => response.writeHead(status, {
       'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
@@ -261,6 +264,9 @@ export function createRelay({ config, store, connect }) {
       if (request.method === 'POST' && ['/v1/desktop-test', '/v1/live-rose', '/v1/live-reward'].includes(request.url)) {
         await readBody(request);
         return send(200, await simulateDesktop(request, request.url));
+      }
+      if (request.method === 'POST' && request.url === '/v1/simulator-reward') {
+        return send(200, await simulateTikFinity(request, await readBody(request)));
       }
       if (request.headers.origin && request.headers.origin !== config.origin) {
         throw new HttpError(403, 'This website is outside the relay allowlist.');
@@ -285,8 +291,7 @@ export function createRelay({ config, store, connect }) {
       switch (input.action) {
         case 'dashboard': {
           const search = typeof input.search === 'string' ? input.search.trim().slice(0, 60) : '';
-          const params = { p_actor: actor, p_search: search };
-          result = { ...await rpc('dashboard', { ...params, p_supports_saved_rules: true }, params), canRegister: actor === config.ownerId };
+          result = { ...await rpc('dashboard', { p_actor: actor, p_search: search }), canRegister: actor === config.ownerId };
           break;
         }
         case 'register': result = await register(actor, input); break;

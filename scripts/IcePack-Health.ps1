@@ -54,24 +54,30 @@ function Get-IcePackHealth([switch]$Hosted, [switch]$SkipEngine, [switch]$SkipBr
     $tikFinityFeed = $null
     $giftTest = $null
     $hostedLive = $null
+    $simulator = $null
     if ($engineHealthy) {
         $giftSource = if ($engine.Data.PSObject.Properties['giftSource']) { [string]$engine.Data.giftSource } else { 'streamerbot' }
         $giftSourceStatus = if ($engine.Data.PSObject.Properties['giftSourceStatus']) { [string]$engine.Data.giftSourceStatus } else { 'ready' }
         if ($engine.Data.PSObject.Properties['tikfinityFeed']) { $tikFinityFeed = $engine.Data.tikfinityFeed }
         if ($engine.Data.PSObject.Properties['giftTest']) { $giftTest = $engine.Data.giftTest }
         if ($engine.Data.PSObject.Properties['hostedLive']) { $hostedLive = $engine.Data.hostedLive }
+        if ($engine.Data.PSObject.Properties['tikfinitySimulator']) { $simulator = $engine.Data.tikfinitySimulator }
     }
     # Preview must not be mistaken for Live, and unknown mode values must not be treated as safe.
     $knownModes = @('off','preview','live')
     $modesKnown = ($engineHealthy -and $customMode -cin $knownModes -and $experimentalMode -cin $knownModes)
     $hostedEnabled = $null -ne $hostedLive -and $hostedLive.enabled -eq $true
     $hostedBusy = $null -ne $hostedLive -and $hostedLive.busy -eq $true
+    $simulatorEnabled = $null -ne $simulator -and $simulator.enabled -eq $true
+    $simulatorBusy = $null -ne $simulator -and $simulator.busy -eq $true
     $liveActive = ($engineHealthy -and ($hostedEnabled -or $legacyArmed -or $customMode -eq 'live' -or $experimentalMode -eq 'live'))
-    $safeForSetup = ($modesKnown -and -not $liveActive -and -not $hostedBusy -and $customMode -eq 'off' -and $experimentalMode -eq 'off')
+    $safeForSetup = ($modesKnown -and -not $liveActive -and -not $hostedBusy -and -not $simulatorEnabled -and -not $simulatorBusy -and $customMode -eq 'off' -and $experimentalMode -eq 'off')
     $previewSafe = ($modesKnown -and -not $liveActive -and ($customMode -eq 'preview' -or $experimentalMode -eq 'preview'))
     $rewardState = if (-not $engineHealthy -or -not $modesKnown) { 'UNKNOWN' }
       elseif ($hostedEnabled) { 'LIVE VIA NORTHPATH' }
       elseif ($hostedBusy) { 'FINISHING HOSTED DELIVERY' }
+      elseif ($simulatorEnabled) { 'TIKFINITY SIMULATOR' }
+      elseif ($simulatorBusy) { 'FINISHING SIMULATED DELIVERY' }
       elseif ($liveActive) { 'LIVE OR ARMED' }
       elseif ($previewSafe) { 'PREVIEW (NO RCON FROM PREVIEW)' }
       else { 'OFF' }
@@ -96,6 +102,9 @@ function Get-IcePackHealth([switch]$Hosted, [switch]$SkipEngine, [switch]$SkipBr
         HostedLiveEnabled = $hostedEnabled
         HostedLiveReady = ($null -ne $hostedLive -and $giftSourceStatus -eq 'connected' -and $safeForSetup)
         HostedLiveMessage = $(if ($null -ne $hostedLive) { [string]$hostedLive.message } else { '' })
+        SimulatorEnabled = [bool]$simulatorEnabled
+        SimulatorReady = ($null -ne $simulator -and $simulator.ready -eq $true -and $safeForSetup)
+        SimulatorMessage = $(if ($null -ne $simulator) { [string]$simulator.message } else { '' })
         PreviewSafe = [bool]$previewSafe
         LiveOrArmed = [bool]$liveActive
         ReadyForPreviewSetup = [bool]($servicesReady -and $safeForSetup)

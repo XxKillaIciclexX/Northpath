@@ -14,6 +14,7 @@ export function createDesktopOperations({ kitDir, readWebsiteDraft, readEngineSt
   let review;
   let hostedTest;
   let liveSession;
+  let simulatorSession;
   let refreshingLive = false;
 
   async function localRules() {
@@ -52,6 +53,33 @@ export function createDesktopOperations({ kitDir, readWebsiteDraft, readEngineSt
 
   async function run(action, input) {
     if (action === 'hosted-test-target') return (await connectWebsite()).hostedTestTarget();
+    if (action === 'start-tikfinity-simulator') {
+      if (input?.confirmation !== 'START TIKFINITY SIMULATOR') throw Error('Confirm your server and survivor first.');
+      const state = await readEngineState();
+      if (!state.tikfinitySimulator) throw Error('Install the updated Windows Companion.');
+      assertRewardLanesIdle(state);
+      const connection = await connectWebsite();
+      const target = await connection.hostedTestTarget();
+      if (!target.enabled || target.serverId !== input.serverId || target.survivorId !== input.survivorId) {
+        throw Error('Check the approved server and survivor in Northpath Connections.');
+      }
+      const { rules, revision } = await connection.readSimulatorRules(target);
+      const token = randomBytes(32).toString('hex');
+      simulatorSession = { token, connection, target, revision, triggerIds: new Set(rules.map(rule => rule.triggerId)) };
+      try {
+        const { tikfinitySimulator } = await enginePost('/tikfinity-simulator-start', { token, rules });
+        hostedTest = undefined;
+        return tikfinitySimulator;
+      } catch (error) {
+        simulatorSession = undefined;
+        throw error;
+      }
+    }
+    if (action === 'stop-tikfinity-simulator') {
+      simulatorSession = undefined;
+      const { tikfinitySimulator } = await enginePost('/tikfinity-simulator-stop', {});
+      return tikfinitySimulator;
+    }
     if (action === 'start-hosted-live') {
       if (input?.confirmation !== 'START HOSTED REWARDS') throw Error('Confirm before starting hosted Live Rewards.');
       const state = await readEngineState();
@@ -186,6 +214,14 @@ export function createDesktopOperations({ kitDir, readWebsiteDraft, readEngineSt
     const { connection } = hostedTest;
     hostedTest = undefined;
     return connection.sendHostedTest(token);
+  };
+  run.forwardSimulatorReward = async (token, triggerId, requestId) => {
+    const session = simulatorSession;
+    if (!session || session.token !== token) return { state: 'stopped', message: 'Start simulator tests in Operations Center.' };
+    if (!session.triggerIds.has(triggerId) || typeof requestId !== 'string' || !/^[0-9a-f-]{36}$/.test(requestId)) {
+      return { state: 'blocked', message: 'The simulated event does not match a saved rule.' };
+    }
+    return session.connection.sendSimulatorReward(session.target, session.revision, triggerId, requestId);
   };
   run.forwardLiveGift = async (sessionToken, eventHash, giftId) => {
     const current = liveSession;

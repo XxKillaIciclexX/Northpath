@@ -22,6 +22,9 @@ let hostedLiveToken, hostedLiveBusy = false;
 let hostedGiftIds = new Set();
 let hostedLikes;
 let hostedLiveMessage = 'Hosted Live Rewards are off.';
+let simulatorSession, simulatorBusy = false;
+let simulatorMessage = 'Simulator tests are off.';
+const simulatorCategoryId = 'icepack-simulator';
 const likeTriggerPattern = /^event:like:(25|50|100|150|250|350|500|1000)$/;
 const streamTriggerIds = new Map([
   ['follow', 'event:follow'],
@@ -137,14 +140,19 @@ function acceptTikFinityStreamEvent(event, data) {
     return;
   }
   if (likes) {
-    const reached = likeCount >= likes.threshold - likes.progress;
-    likes.progress = (likes.progress + likeCount % likes.threshold) % likes.threshold;
+    const reached = advanceLikeThreshold(likes, likeCount);
     const progress = `${likes.progress}/${likes.threshold} toward the next reward.`;
     tikfinityFeed.lastLike = reached ? `Likes milestone reached. ${progress}` : progress;
     // Coalesce milestones from the same batch under the server's delivery cooldown.
     if (!reached) return;
   }
   void forwardHostedGift(triggerId, keys[0]);
+}
+
+function advanceLikeThreshold(likes, count) {
+  const reached = count >= likes.threshold - likes.progress;
+  likes.progress = (likes.progress + count % likes.threshold) % likes.threshold;
+  return reached;
 }
 
 function readTikFinityPacket(frame) {
@@ -211,7 +219,7 @@ function connectTikFinity() {
   socket.addEventListener('error', retry);
 }
 
-async function readTestJson(req) {
+async function readTestJson(req, limit = 16000) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
@@ -273,9 +281,79 @@ function hostedLiveStatus() {
   return { enabled: Boolean(hostedLiveToken), busy: hostedLiveBusy, message: hostedLiveMessage };
 }
 
+function simulatorStatus() {
+  return { enabled: Boolean(simulatorSession), busy: simulatorBusy, ready: Boolean(testActionServer?.listening),
+    message: testActionServer?.listening ? simulatorMessage : currentGiftTest().message };
+}
+
+function startSimulator({ token, rules }) {
+  if (!testActionServer?.listening) throw Error(currentGiftTest().message);
+  assertGiftTestIdle();
+  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token) || !Array.isArray(rules) || !rules.length) {
+    throw Error('Start simulator tests from Operations Center with enabled saved rules.');
+  }
+  readHostedGiftIds(rules.map(rule => rule?.triggerId));
+  const actions = new Map();
+  for (const { triggerId, label } of rules) {
+    const match = likeTriggerPattern.exec(triggerId);
+    const actionId = match ? 'event:like' : triggerId;
+    if (actions.has(actionId) || typeof label !== 'string' || !label.trim() || label.length > 240) throw Error('Invalid simulator rule.');
+    actions.set(actionId, { triggerId, actionId, actionName: match ? `Likes batch (${label})` : label,
+      ...(match && { threshold: Number(match[1]), progress: 0 }) });
+  }
+  disarmGiftTest();
+  simulatorSession = { token, actions };
+  simulatorMessage = 'Waiting for a mapped event from TikFinity’s Event Simulator.';
+}
+
+function stopSimulator() {
+  simulatorSession = undefined;
+  simulatorMessage = 'Simulator tests are off.';
+}
+
+function triggerSimulatorAction(actionId, context) {
+  const session = simulatorSession;
+  if (!session) throw Error('Start simulator tests in Windows Operations Center first.');
+  const rule = session.actions.get(actionId);
+  if (!rule) throw Error('This action no longer matches an enabled saved rule.');
+  if (rule.threshold) {
+    // TikFinity's built-in simulator button sends 15 likes when the callback omits the count.
+    const count = context?.likeCount === undefined ? 15 : Number(eventId(context.likeCount));
+    if (!Number.isSafeInteger(count) || count < 1) throw Error('TikFinity did not provide a valid like count.');
+    const reached = advanceLikeThreshold(rule, count);
+    simulatorMessage = `${rule.progress}/${rule.threshold} likes toward the next reward.`;
+    if (!reached) return;
+  } else if (/^[0-9]+$/.test(rule.triggerId)) {
+    if (context?.giftId !== undefined && String(context.giftId) !== rule.triggerId) throw Error('The TikFinity gift does not match this action.');
+    if (context?.repeatEnd === false || context?.repeatEnd === 0) return;
+  }
+  if (simulatorBusy) throw Error('The previous simulated reward is still in progress.');
+  simulatorBusy = true;
+  simulatorMessage = `Sending simulated reward for ${rule.actionName}.`;
+  void (async () => {
+    let message = 'Simulated delivery is unconfirmed. Check ARK and the owner’s history.';
+    try {
+      const response = await fetch('http://127.0.0.1:3212/tikfinity-simulator-reward', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + session.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ triggerId: rule.triggerId, requestId: randomUUID() }), signal: AbortSignal.timeout(35000), redirect: 'error',
+      });
+      const result = response.ok ? await response.json() : null;
+      if (['sent','blocked','stopped','unconfirmed'].includes(result?.state) && typeof result.message === 'string') {
+        message = result.message;
+        if (result.state === 'stopped' && simulatorSession === session) stopSimulator();
+      }
+    } catch { /* A missing acknowledgment can follow delivery. */ }
+    if (simulatorSession === session) {
+      simulatorMessage = message.slice(0, 180) + (rule.threshold ? ` Next milestone: ${rule.progress}/${rule.threshold} likes.` : '');
+    }
+    log(message.slice(0, 180));
+    simulatorBusy = false;
+  })();
+}
+
 function assertGiftTestIdle() {
   expire();
-  if (hostedLiveToken || hostedLiveBusy || giftTestBusy || customRules.mode !== 'off' || customRules.inflight || customRules.queue.length ||
+  if (hostedLiveToken || hostedLiveBusy || giftTestBusy || simulatorSession || simulatorBusy || customRules.mode !== 'off' || customRules.inflight || customRules.queue.length ||
       giftRcon.mode !== 'off' || giftRcon.inflight || giftRcon.queue.length || armed || autoEnabled ||
       active || pending.length || running || rewards.length) {
     throw Error('Stop Custom Rules and other reward lanes before running a TikFinity test.');
@@ -409,14 +487,24 @@ function startTikFinityTestServer() {
     const url = URL.parse(req.url, 'http://127.0.0.1:8832');
     if (!url) return send(400, { message: 'Invalid TikFinity action URL.' });
     if (req.method === 'GET' && url.pathname === '/api/app/info') return send(200, { data: { name: 'Ice Pack Companion', version: '1.0', author: 'Northpath' } });
-    if (req.method === 'GET' && url.pathname === '/api/features/categories') return send(200, { data: [{ categoryId, categoryName: 'Ice Pack Companion' }] });
+    if (req.method === 'GET' && url.pathname === '/api/features/categories') return send(200, { data: [
+      { categoryId, categoryName: 'Ice Pack Companion' },
+      ...(simulatorSession ? [{ categoryId: simulatorCategoryId, categoryName: 'Ice Pack Companion Simulator' }] : []),
+    ] });
     if (req.method === 'GET' && url.pathname === '/api/features/actions') {
-      return send(200, { data: url.searchParams.get('categoryId') === categoryId ? [{ actionId, actionName: 'Send armed test gift' }] : [] });
+      const selected = url.searchParams.get('categoryId');
+      const actions = selected === simulatorCategoryId && simulatorSession
+        ? Array.from(simulatorSession.actions.values(), ({ actionId, actionName }) => ({ actionId, actionName })) : [];
+      return send(200, { data: selected === categoryId ? [{ actionId, actionName: 'Send armed test gift' }] : actions });
     }
     if (req.method === 'POST' && url.pathname === '/api/features/actions/exec') {
       try {
         if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) throw Error('Expected a TikFinity JSON action.');
         const action = await readTestJson(req);
+        if (action?.categoryId === simulatorCategoryId) {
+          triggerSimulatorAction(action.actionId, action.context);
+          return send(200, { data: [] });
+        }
         if (action?.categoryId !== categoryId || action.actionId !== actionId) throw Error('Unknown Ice Pack test action.');
         void sendGiftTest(claimGiftTest());
         return send(200, { data: [] });
@@ -472,7 +560,7 @@ if (validId(String(settings.playerId ?? ''))) {
   log('Custom rules target not configured; set Specimen Implant ID before reward previews');
 }
 
-const port=3210;http.createServer(async(req,res)=>{const json=(code,obj)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(obj));};try{if(req.headers.host!==`localhost:${port}`&&req.headers.host!==`127.0.0.1:${port}`)return json(403,{error:'Local only'});if(req.method==='GET'&&req.url==='/'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(fs.readFileSync('public/index.html'));}if(req.method==='GET'&&req.url==='/state'){expire();return json(200,{status,giftSource,giftSourceStatus,tikfinityFeed,hostedGiftTest:true,hostedLive:hostedLiveStatus(),giftTest:currentGiftTest(),catalog,logs,armed,pending:pending.length,autoEnabled,active:active?{source:active.source,mode:active.mode}:null,bridgeOnline:Date.now()-lastBridge<5000,rewardPending:rewards.length,settings,giftRcon:giftRcon.state(),customRules:customRules.state()});}if(req.method==='POST'&&req.url==='/bridge/gift'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){if(giftSource!=='streamerbot')return json(409,{error:'TikFinity direct is the active gift source'});await bridge(req);return json(200,{ok:true});}if(req.method==='POST'&&req.url==='/bridge/auto-off'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){autoEnabled=false;log('Automatic console mode stopped by bridge');return json(200,{ok:true});}if(req.method==='POST'&&req.url==='/bridge/claim'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){lastBridge=Date.now();const mode=req.headers['x-mode']==='auto'?'auto':'manual';const job=claim(mode);res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','X-Job-Id':job?.id||'','X-Auto-Enabled':armed&&autoEnabled?'1':'0'});return res.end(job?.cmd||'');}if(req.method==='POST'&&req.url==='/bridge/check'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){expire();return json(active?.id===req.headers['x-job-id']&&armed&&autoEnabled?200:409,{ok:active?.id===req.headers['x-job-id']&&armed&&autoEnabled});}if(req.method==='POST'&&req.url==='/bridge/ack'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){expire();const id=req.headers['x-job-id'], outcome=req.headers['x-outcome'];if(!active||active.id!==id||!['submitted','typed','failed','cancelled'].includes(outcome))return json(409,{error:'Unknown or expired claim'});log('Spawn '+outcome+': '+active.source+(outcome==='submitted'?' (verify creature in game)':outcome==='typed'?' (manual Enter required)':''));if(outcome==='failed'||outcome==='cancelled')autoEnabled=false;active=null;return json(200,{ok:true});}if(req.method==='POST'&&req.url==='/bridge/next'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){if(autoEnabled||active)return json(409,{error:'Use v0.7 console bridge'});pending=pending.filter(x=>Date.now()-x.at<120000);const job=pending.shift();res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8'});if(job)log('Spawn command handed to local bridge: '+job.source+' (verify spawn in game)');return res.end(job?job.cmd:'');}if(req.method!=='POST'||req.headers['x-ice-pack']!=='1'||!['http://localhost:3210','http://127.0.0.1:3210'].includes(req.headers.origin))return json(403,{error:'Local dashboard only'});if(req.url==='/hosted-live-start'){
+const port=3210;http.createServer(async(req,res)=>{const json=(code,obj)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(obj));};try{if(req.headers.host!==`localhost:${port}`&&req.headers.host!==`127.0.0.1:${port}`)return json(403,{error:'Local only'});if(req.method==='GET'&&req.url==='/'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(fs.readFileSync('public/index.html'));}if(req.method==='GET'&&req.url==='/state'){expire();return json(200,{status,giftSource,giftSourceStatus,tikfinityFeed,hostedGiftTest:true,hostedLive:hostedLiveStatus(),tikfinitySimulator:simulatorStatus(),giftTest:currentGiftTest(),catalog,logs,armed,pending:pending.length,autoEnabled,active:active?{source:active.source,mode:active.mode}:null,bridgeOnline:Date.now()-lastBridge<5000,rewardPending:rewards.length,settings,giftRcon:giftRcon.state(),customRules:customRules.state()});}if(req.method==='POST'&&req.url==='/bridge/gift'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){if(giftSource!=='streamerbot')return json(409,{error:'TikFinity direct is the active gift source'});await bridge(req);return json(200,{ok:true});}if(req.method==='POST'&&req.url==='/bridge/auto-off'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){autoEnabled=false;log('Automatic console mode stopped by bridge');return json(200,{ok:true});}if(req.method==='POST'&&req.url==='/bridge/claim'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){lastBridge=Date.now();const mode=req.headers['x-mode']==='auto'?'auto':'manual';const job=claim(mode);res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','X-Job-Id':job?.id||'','X-Auto-Enabled':armed&&autoEnabled?'1':'0'});return res.end(job?.cmd||'');}if(req.method==='POST'&&req.url==='/bridge/check'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){expire();return json(active?.id===req.headers['x-job-id']&&armed&&autoEnabled?200:409,{ok:active?.id===req.headers['x-job-id']&&armed&&autoEnabled});}if(req.method==='POST'&&req.url==='/bridge/ack'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){expire();const id=req.headers['x-job-id'], outcome=req.headers['x-outcome'];if(!active||active.id!==id||!['submitted','typed','failed','cancelled'].includes(outcome))return json(409,{error:'Unknown or expired claim'});log('Spawn '+outcome+': '+active.source+(outcome==='submitted'?' (verify creature in game)':outcome==='typed'?' (manual Enter required)':''));if(outcome==='failed'||outcome==='cancelled')autoEnabled=false;active=null;return json(200,{ok:true});}if(req.method==='POST'&&req.url==='/bridge/next'&&req.headers['x-ice-pack']==='1'&&!req.headers.origin){if(autoEnabled||active)return json(409,{error:'Use v0.7 console bridge'});pending=pending.filter(x=>Date.now()-x.at<120000);const job=pending.shift();res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8'});if(job)log('Spawn command handed to local bridge: '+job.source+' (verify spawn in game)');return res.end(job?job.cmd:'');}if(req.method!=='POST'||req.headers['x-ice-pack']!=='1'||!['http://localhost:3210','http://127.0.0.1:3210'].includes(req.headers.origin))return json(403,{error:'Local dashboard only'});if(req.url==='/hosted-live-start'){
   if (giftSource !== 'tikfinity' || giftSourceStatus !== 'connected') throw Error('Connect TikFinity Desktop first.');
   const { token, giftIds } = await readTestJson(req);
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) throw Error('Start hosted Live Rewards in Operations Center.');
@@ -497,6 +585,12 @@ const port=3210;http.createServer(async(req,res)=>{const json=(code,obj)=>{res.w
   return json(200, { ok: true, hostedLive: hostedLiveStatus() });
 }else if(req.url==='/tikfinity-test-arm'){
   return json(200,{ok:true,giftTest:armGiftTest(await readTestJson(req))});
+}else if(req.url==='/tikfinity-simulator-start'){
+  startSimulator(await readTestJson(req, 128 * 1024));
+  return json(200,{ok:true,tikfinitySimulator:simulatorStatus()});
+}else if(req.url==='/tikfinity-simulator-stop'){
+  stopSimulator();
+  return json(200,{ok:true,tikfinitySimulator:simulatorStatus()});
 }else if(req.url==='/custom-rules-reload'){
   return json(200,{ok:true,customRules:customRules.reload()});
 }else if(req.url==='/custom-rules-config'){
@@ -519,7 +613,7 @@ const port=3210;http.createServer(async(req,res)=>{const json=(code,obj)=>{res.w
 }else if(req.url==='/custom-rules-mode'){
   let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>2048)throw Error('Payload too large');}
   const v=JSON.parse(raw);
-  if(v.mode==='live'&&(hostedLiveToken||hostedLiveBusy||giftTestBusy))throw Error('Stop hosted rewards and wait for active deliveries first.');
+  if(v.mode==='live'&&(hostedLiveToken||hostedLiveBusy||giftTestBusy||simulatorSession||simulatorBusy))throw Error('Stop hosted rewards and simulator tests and wait for active deliveries first.');
   if(v.mode==='live'&&(armed||giftRcon.mode!=='off'))throw Error('Disarm legacy and turn off experimental Dodo lane first');
   if(v.mode==='live')disarmGiftTest();
   return json(200,{ok:true,customRules:customRules.setMode(v.mode,v.confirmation)});
@@ -534,16 +628,16 @@ const port=3210;http.createServer(async(req,res)=>{const json=(code,obj)=>{res.w
 }else if(req.url==='/gift-rcon-mode'){
   let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>2048)throw Error('Payload too large');}
   const v=JSON.parse(raw);
-  if(v.mode==='live'&&(hostedLiveToken||hostedLiveBusy||giftTestBusy))throw Error('Stop hosted rewards and wait for active deliveries first.');
+  if(v.mode==='live'&&(hostedLiveToken||hostedLiveBusy||giftTestBusy||simulatorSession||simulatorBusy))throw Error('Stop hosted rewards and simulator tests and wait for active deliveries first.');
   if(v.mode==='live'&&(armed||customRules.mode!=='off'))throw Error('Disarm legacy and turn off custom rules before enabling Dodo RCON');
   if(v.mode==='live')disarmGiftTest();
   return json(200,{ok:true,giftRcon:giftRcon.setMode(v.mode,v.confirmation)});
 }else if(req.url==='/gift-rcon-emergency-stop'){
-  disarmGiftTest();giftRcon.stop();customRules.stop();armed=false;autoEnabled=false;pending=[];rewards=[];
+  stopSimulator();disarmGiftTest();giftRcon.stop();customRules.stop();armed=false;autoEnabled=false;pending=[];rewards=[];
   return json(200,{ok:true,giftRcon:giftRcon.state()});
 }else if(req.url==='/gift-rcon-simulate'){
   return json(200,{ok:true,giftRcon:giftRcon.simulate()});
-}else if(req.url==='/connect')throw Error('Choose the gift source in Operations Center and restart Companion.');else if(req.url==='/refresh')await refresh();else if(req.url==='/rcon')await rcon();else if(req.url==='/broadcast-test')await rcon('Broadcast Ice Pack ARK connection test');else if(req.url==='/arm'){if(hostedLiveToken||hostedLiveBusy||giftTestBusy)throw Error('Stop hosted rewards and wait for active deliveries first.');disarmGiftTest();if(giftRcon.mode==='live'||customRules.mode==='live')throw Error('Disable all live gift RCON before arming legacy rules');armed=true;log('Gift rules armed: one action per received gift event');}else if(req.url==='/auto-enable'){if(!armed)throw Error('Arm gift rules first');autoEnabled=true;log('Automatic console mode permitted; enable F9 in ARK');}else if(req.url==='/auto-disable'){autoEnabled=false;log('Automatic console mode disabled');}else if(req.url==='/disarm'){armed=false;autoEnabled=false;pending=[];rewards=[];log('Disarmed; pending commands cleared; in-flight command cannot be recalled');}else if(req.url==='/dodo-test')enqueueDodo('Manual test');else if(req.url==='/icepack-spawn-test'){
+}else if(req.url==='/connect')throw Error('Choose the gift source in Operations Center and restart Companion.');else if(req.url==='/refresh')await refresh();else if(req.url==='/rcon')await rcon();else if(req.url==='/broadcast-test')await rcon('Broadcast Ice Pack ARK connection test');else if(req.url==='/arm'){if(hostedLiveToken||hostedLiveBusy||giftTestBusy||simulatorSession||simulatorBusy)throw Error('Stop hosted rewards and simulator tests and wait for active deliveries first.');disarmGiftTest();if(giftRcon.mode==='live'||customRules.mode==='live')throw Error('Disable all live gift RCON before arming legacy rules');armed=true;log('Gift rules armed: one action per received gift event');}else if(req.url==='/auto-enable'){if(!armed)throw Error('Arm gift rules first');autoEnabled=true;log('Automatic console mode permitted; enable F9 in ARK');}else if(req.url==='/auto-disable'){autoEnabled=false;log('Automatic console mode disabled');}else if(req.url==='/disarm'){armed=false;autoEnabled=false;pending=[];rewards=[];log('Disarmed; pending commands cleared; in-flight command cannot be recalled');}else if(req.url==='/dodo-test')enqueueDodo('Manual test');else if(req.url==='/icepack-spawn-test'){
   // Separate manual-only feature; does not arm or consume gift rules.
   let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>2048)throw Error('Spawn payload too large');}
   const input=JSON.parse(raw);const cmd=buildIcePackSpawnCommand(input);
