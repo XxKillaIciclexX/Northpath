@@ -152,7 +152,18 @@ function acceptTikFinityStreamEvent(event, data) {
 function advanceLikeThreshold(likes, count) {
   const reached = count >= likes.threshold - likes.progress;
   likes.progress = (likes.progress + count % likes.threshold) % likes.threshold;
+  likes.total += BigInt(count);
   return reached;
+}
+
+function newLikeCounter(threshold) {
+  return { threshold, progress: 0, total: 0n };
+}
+
+function showLikeMilestone(message, likes) {
+  if (!likes) return message;
+  const next = likes.total + BigInt(likes.threshold - likes.progress);
+  return `${message}\nLikes milestone: ${likes.total}/${next} this session.`;
 }
 
 function readTikFinityPacket(frame) {
@@ -242,7 +253,7 @@ function readHostedGiftIds(giftIds) {
 function setHostedGiftIds(mapped) {
   const triggerId = [...mapped].find(id => likeTriggerPattern.test(id));
   if (triggerId !== hostedLikes?.triggerId) {
-    hostedLikes = triggerId ? { triggerId, threshold: Number(likeTriggerPattern.exec(triggerId)[1]), progress: 0 } : undefined;
+    hostedLikes = triggerId ? { triggerId, ...newLikeCounter(Number(likeTriggerPattern.exec(triggerId)[1])) } : undefined;
   }
   hostedGiftIds = mapped;
 }
@@ -278,12 +289,14 @@ async function forwardHostedGift(giftId, eventKey) {
 }
 
 function hostedLiveStatus() {
-  return { enabled: Boolean(hostedLiveToken), busy: hostedLiveBusy, message: hostedLiveMessage };
+  return { enabled: Boolean(hostedLiveToken), busy: hostedLiveBusy,
+    message: showLikeMilestone(hostedLiveMessage, hostedLiveToken ? hostedLikes : undefined) };
 }
 
 function simulatorStatus() {
   return { enabled: Boolean(simulatorSession), busy: simulatorBusy, ready: Boolean(testActionServer?.listening),
-    message: testActionServer?.listening ? simulatorMessage : currentGiftTest().message };
+    message: testActionServer?.listening
+      ? showLikeMilestone(simulatorMessage, simulatorSession?.actions.get('event:like')) : currentGiftTest().message };
 }
 
 function startSimulator({ token, rules }) {
@@ -299,7 +312,7 @@ function startSimulator({ token, rules }) {
     const actionId = match ? 'event:like' : triggerId;
     if (actions.has(actionId) || typeof label !== 'string' || !label.trim() || label.length > 240) throw Error('Invalid simulator rule.');
     actions.set(actionId, { triggerId, actionId, actionName: match ? `Likes batch (${label})` : label,
-      ...(match && { threshold: Number(match[1]), progress: 0 }) });
+      ...(match && newLikeCounter(Number(match[1]))) });
   }
   disarmGiftTest();
   simulatorSession = { token, actions };
@@ -320,9 +333,7 @@ function triggerSimulatorAction(actionId, context) {
     // TikFinity's built-in simulator button sends 15 likes when the callback omits the count.
     const count = context?.likeCount === undefined ? 15 : Number(eventId(context.likeCount));
     if (!Number.isSafeInteger(count) || count < 1) throw Error('TikFinity did not provide a valid like count.');
-    const reached = advanceLikeThreshold(rule, count);
-    simulatorMessage = `${rule.progress}/${rule.threshold} likes toward the next reward.`;
-    if (!reached) return;
+    if (!advanceLikeThreshold(rule, count)) return;
   } else if (/^[0-9]+$/.test(rule.triggerId)) {
     if (context?.giftId !== undefined && String(context.giftId) !== rule.triggerId) throw Error('The TikFinity gift does not match this action.');
     if (context?.repeatEnd === false || context?.repeatEnd === 0) return;
@@ -344,7 +355,7 @@ function triggerSimulatorAction(actionId, context) {
       }
     } catch { /* A missing acknowledgment can follow delivery. */ }
     if (simulatorSession === session) {
-      simulatorMessage = message.slice(0, 180) + (rule.threshold ? ` Next milestone: ${rule.progress}/${rule.threshold} likes.` : '');
+      simulatorMessage = message.slice(0, 180);
     }
     log(message.slice(0, 180));
     simulatorBusy = false;

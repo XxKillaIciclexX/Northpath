@@ -459,6 +459,7 @@ function Refresh-IcePackStatus {
         $script:simulatorEnabled = $health.SimulatorEnabled
         Set-ActionToggle $simulatorButton $script:simulatorEnabled 'Start Simulator Tests' 'Stop Simulator Tests'
         $simulatorButton.Enabled = $bridgeActionsReady -and ($health.SimulatorReady -or $script:simulatorEnabled)
+        $timer.Interval = if ($health.HostedLiveEnabled -or $script:simulatorEnabled) { 2000 } else { 10000 }
         $giftTestLabel.Text = if ($health.HostedLiveEnabled -or $health.HostedLiveMessage -like '*because server approval*') {
             $health.HostedLiveMessage
         } elseif ($engineReady) { $health.SimulatorMessage } else { '' }
