@@ -11,6 +11,7 @@ Unicode true
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\IcePackCompanionStreamer"
 !define PREVIOUS_APP "${INSTALL_PARENT}\previous-app"
 Var Upgrade
+Var SetupMutex
 !else
 !define PRODUCT "Ice Pack Companion Pilot"
 !define INSTALL_PARENT "$LOCALAPPDATA\IcePackCompanionPilot"
@@ -34,6 +35,11 @@ VIAddVersionKey "LegalCopyright" "Northpath"
 !define MUI_WELCOMEPAGE_TEXT "Install ${PRODUCT} for this Windows user. It includes its own Node.js runtime. Open it from the Start menu after setup."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
+!ifdef STREAMER_SETUP
+!define MUI_FINISHPAGE_RUN
+!define MUI_FINISHPAGE_RUN_TEXT "Open Ice Pack Companion"
+!define MUI_FINISHPAGE_RUN_FUNCTION OpenStreamer
+!endif
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -55,6 +61,7 @@ Function .onInit
     MessageBox MB_ICONSTOP "Close the other Companion setup window and try again."
     Abort
   ${EndIf}
+  StrCpy $SetupMutex $0
   StrCpy $Upgrade 0
   IfFileExists "$INSTDIR\*.*" streamer_existing
   IfFileExists "${PREVIOUS_APP}\streamer-install.json" streamer_recover ready
@@ -93,6 +100,18 @@ Function .onInit
   !endif
   ready:
 FunctionEnd
+
+!ifdef STREAMER_SETUP
+Function OpenStreamer
+  ; The new Operations Center checks this handle before starting.
+  System::Call 'kernel32::CloseHandle(p $SetupMutex)'
+  ClearErrors
+  ExecShell "open" "${SHORTCUT}"
+  IfErrors 0 opened
+    MessageBox MB_ICONEXCLAMATION "Open Ice Pack Companion Streamer from the Start menu."
+  opened:
+FunctionEnd
+!endif
 
 Section "Install Companion"
   CreateDirectory "${INSTALL_PARENT}"

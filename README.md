@@ -38,11 +38,11 @@ The streamer installer includes Node.js, the ARK engine, direct TikFinity Deskto
 
 ### Distribute the Windows Streamer build
 
-Build the installer from the release commit. Attach the `.exe` and its `.exe.sha256` file to a GitHub prerelease in this repository. Use the tag `streamer-v5.10-win-x64` for v5.10 and the matching `streamer-v<version>-win-x64` tag for later releases. Leave it as a draft until the clean Windows checks below pass. When publishing the release, verify both assets open from the release page. The assets on a published release in this repository are public.
+Build the installer from the release commit. Attach the `.exe` and its `.exe.sha256` file to a GitHub prerelease in this repository. Use the tag `streamer-v5.11-win-x64` for v5.11 and the matching `streamer-v<version>-win-x64` tag for later releases. Verify both assets open after publication. The assets on a published release in this repository are public.
 
 In Bolt, set `VITE_ICEPACK_WINDOWS_DOWNLOAD_ENABLED=true` and publish the matching website version once its GitHub release is published. Streamers can use **Download for Windows** on the Ice Pack Companion homepage section or in **Companion → Connections** before pairing. To turn off the website links, set the variable to `false` and publish again.
 
-From v5.10 onward, Operations Center checks for newer published Streamer versions on launch. If an update is available, stop Companion and select **Install update** under **Windows updates**. Companion downloads and verifies setup, then opens it. Finish setup and reopen **Ice Pack Companion Streamer** from Start. The installer replaces the app files and retains the separate data folder. Users on v5.9 and earlier need to run the v5.10 setup once to get the updater. Existing installations can run the setup after stopping Companion and closing Operations Center.
+From v5.10 onward, Operations Center checks for newer published Streamer versions on launch. If an update is available, stop Companion and select **Install update** under **Windows updates**. Companion downloads and verifies setup, then opens it. In v5.11 setup, leave **Open Ice Pack Companion** selected and click **Finish**. The installer replaces the app files and retains the separate data folder. Users on v5.9 and earlier need to run a current Streamer setup once to get the updater. Existing installations can run setup after stopping Companion and closing Operations Center.
 
 ### Build the clean-PC test installer
 
@@ -54,11 +54,11 @@ git pull --ff-only origin development
 node .\scripts\Build-IcePackPilotSetup.mjs --local --streamer
 ```
 
-The builder uses the verified ARK engine ZIP already in `%LOCALAPPDATA%\IcePackCompanion\releases`. Use `--engine "C:\path\to\engine-source.zip"` if you moved it. It writes `IcePackCompanionStreamer-5.10-win-x64-Setup.exe` and its SHA-256 file under `%USERPROFILE%\Downloads\IcePackCompanionStreamer`. Copy both to the test PC.
+The builder uses the verified ARK engine ZIP already in `%LOCALAPPDATA%\IcePackCompanion\releases`. Use `--engine "C:\path\to\engine-source.zip"` if you moved it. It writes `IcePackCompanionStreamer-5.11-win-x64-Setup.exe` and its SHA-256 file under `%USERPROFILE%\Downloads\IcePackCompanionStreamer`. Copy both to the test PC.
 
 ### Test first launch and gift delivery
 
-1. Compare `Get-FileHash -Algorithm SHA256 .\IcePackCompanionStreamer-5.10-win-x64-Setup.exe` with the SHA-256 file. Run the verified setup from the draft. In Start, open **Ice Pack Companion Streamer**. On a PC with an older Companion installation, stop its services before starting this one.
+1. Compare `Get-FileHash -Algorithm SHA256 .\IcePackCompanionStreamer-5.11-win-x64-Setup.exe` with the SHA-256 file. Run the verified setup. Leave **Open Ice Pack Companion** selected and click **Finish**. On a PC with an older Companion installation, stop its services before starting this one.
 2. Click **Start Companion**. Verify the engine and bridge report **Responding** and the button turns red and reads **Stop Companion**. Click **Set Survivor ID** and enter your numeric Specimen Implant ID. Ask the server owner to approve your streamer account in Northpath's server registry for hosted rewards.
 3. Click **Open dashboard** and sign in. Click **Copy website pairing code**, paste it into Northpath **Connections**, and select **Pair Windows app**. Confirm that the website shows the app and engine connected and the survivor linked.
 4. Save an enabled Rose rule for **5 Stone** to your Northpath account. In the Windows app, click **Enable account sync** and wait for the app to report the saved rules are applied. The sync button should read **Disable account sync**.
@@ -71,7 +71,7 @@ Get-NetTCPConnection -State Listen -LocalPort 3210,3212,8832 -ErrorAction Silent
 
 To test uninstall, stop Companion and close the app. Remove **Ice Pack Companion Streamer** in **Settings → Apps → Installed apps**. Verify the Start menu shortcut disappears and user data remains under `%LOCALAPPDATA%\IcePackCompanionStreamer\data`. Reinstall the same setup to verify it can reuse that data.
 
-To test upgrading, start from an older Streamer installation with a linked survivor. Stop Companion, close Operations Center, run the newer setup over it, and open the same Start menu shortcut. Verify the new version, existing pairing, and linked survivor. Run the Rose simulator check again. For the first release after v5.10, repeat the upgrade using **Install update** to test the full download and verification flow.
+To verify the v5.11 in-app upgrade, start with v5.10 and a linked survivor. Publish the v5.11 GitHub prerelease with both assets attached. In v5.10 Operations Center, stop Companion, click **Check for updates**, then click **Install update**. Leave **Open Ice Pack Companion** selected when you finish setup. Verify the v5.11 badge, your existing pairing, and the linked survivor. Start Companion and repeat the Rose simulator check. Bolt can keep serving the v5.10 download during this test. Publish the matching Bolt build once v5.11 is available on GitHub if you want new users to start on v5.11.
 
 ## Windows pilot setup
 
