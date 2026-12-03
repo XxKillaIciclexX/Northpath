@@ -1,11 +1,13 @@
 import type { OverlayRule } from '../../companion/src/App';
+import { wikilyArtwork, wikilyImageUrl } from './wikily-artwork.ts';
 
 export const boardLimit = 10;
 export const boardTones = { ember: 'Ember', rose: 'Pink', violet: 'Violet', blue: 'Blue', lime: 'Lime', gold: 'Gold' };
 export type BoardTone = keyof typeof boardTones;
-export type TileSettings = { id: string; artwork: string; tone?: BoardTone };
+export type TileSettings = { id: string; artwork: string; tone?: BoardTone; useWikily?: boolean; wikilyUrl?: string };
 export type BoardSettings = { columns: number; ruleIds: string[] | null; tiles: TileSettings[] };
-export type RewardTile = { trigger: string; badge: string; giftImage?: string; artwork: string; title: string; detail: string; quantity?: number; tone: BoardTone };
+export type RewardTile = { trigger: string; badge: string; giftImage?: string; artwork: string; rewardImage?: string;
+  title: string; detail: string; quantity?: number; tone: BoardTone };
 export const defaultBoard: BoardSettings = { columns: 5, ruleIds: null, tiles: [] };
 const tones = Object.keys(boardTones) as BoardTone[];
 const playerIcons = new Map([
@@ -43,8 +45,9 @@ export function parseBoardSettings(value: unknown): BoardSettings | null {
   const checkedTiles: TileSettings[] = [];
   for (const row of tiles) {
     if (!row || typeof row.id !== 'string' || row.id.length > 160 || typeof row.artwork !== 'string' || row.artwork.length > 12 ||
-        (row.tone !== undefined && !validTone(row.tone))) return null;
-    checkedTiles.push({ id: row.id, artwork: row.artwork, tone: row.tone });
+        (row.tone !== undefined && !validTone(row.tone)) || (row.useWikily !== undefined && typeof row.useWikily !== 'boolean') ||
+        (row.wikilyUrl !== undefined && (typeof row.wikilyUrl !== 'string' || row.wikilyUrl.length > 1024))) return null;
+    checkedTiles.push({ id: row.id, artwork: row.artwork, tone: row.tone, useWikily: row.useWikily, wikilyUrl: row.wikilyUrl });
   }
   return { columns, ruleIds: ruleIds === null ? null : [...new Set<string>(ruleIds)], tiles: checkedTiles };
 }
@@ -62,8 +65,10 @@ export function buildRewardTiles(rules: OverlayRule[], settings: BoardSettings, 
     const giftImage = rule.trigger === 'gift' && rule.giftId ? tikTokGiftImage(images?.get(rule.giftId)) : undefined;
     const artwork = rule.reward === 'kit' ? '🎒' : rule.reward === 'effect' ? playerIcons.get(rule.artworkHint) ?? '⚡'
       : catalogArtwork.find(([pattern]) => pattern.test(rule.artworkHint))?.[1] ?? (rule.reward === 'dinosaur' ? '🦕' : '📦');
+    const rewardImage = override?.useWikily
+      ? wikilyImageUrl(override.wikilyUrl?.trim() || wikilyArtwork(rule.reward, rule.catalogId).image) : undefined;
     return { trigger: rule.triggerLabel.slice(0, 42), badge, ...(giftImage && { giftImage }), title: rule.title.slice(0, 52), detail: rule.detail.slice(0, 42),
-      artwork: override?.artwork.trim() || artwork, quantity: rule.quantity, tone: override?.tone ?? tones[index % tones.length] };
+      artwork: override?.artwork.trim() || artwork, ...(rewardImage && { rewardImage }), quantity: rule.quantity, tone: override?.tone ?? tones[index % tones.length] };
   });
 }
 
@@ -72,13 +77,14 @@ export function parseRewardTiles(value: unknown): RewardTile[] | null {
   const tiles: RewardTile[] = [];
   for (const row of value) {
     if (!row || typeof row !== 'object') return null;
-    const { trigger, badge, giftImage, title, detail, artwork, quantity, tone } = row as Record<string, unknown>;
+    const { trigger, badge, giftImage, title, detail, artwork, rewardImage, quantity, tone } = row as Record<string, unknown>;
     if (typeof trigger !== 'string' || trigger.length > 42 || typeof badge !== 'string' || badge.length > 12 ||
         typeof title !== 'string' || title.length > 52 || typeof detail !== 'string' || detail.length > 42 ||
         typeof artwork !== 'string' || artwork.length > 12 || !validTone(tone) ||
         (quantity !== undefined && (typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 1 || quantity > 1000))) return null;
     const image = tikTokGiftImage(giftImage);
-    tiles.push({ trigger, badge, ...(image && { giftImage: image }), title, detail, artwork, quantity, tone });
+    const art = wikilyImageUrl(rewardImage);
+    tiles.push({ trigger, badge, ...(image && { giftImage: image }), title, detail, artwork, ...(art && { rewardImage: art }), quantity, tone });
   }
   return tiles;
 }

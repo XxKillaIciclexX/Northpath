@@ -38,7 +38,7 @@ type Config = { version: 1; rules: GiftRule[]; kits: Kit[]; serverName: string; 
 export type AccountDraft = Pick<Config, 'version' | 'rules' | 'kits'>;
 export type OverlayRule = {
   id: string; trigger: Trigger; triggerLabel: string; giftId?: string; reward: ActionType;
-  title: string; detail: string; quantity?: number; artworkHint: string;
+  title: string; detail: string; quantity?: number; artworkHint: string; catalogId?: string;
 };
 export type AccountDraftPanelProps = {
   draft: AccountDraft;
@@ -198,7 +198,7 @@ function rulesForOverlay({ rules, kits }: AccountDraft): OverlayRule[] {
     if (!entry) return [];
     const detail = action.type === 'dinosaur' ? `${action.tamed ? 'Tamed · Base Lv.' : 'Wild · Lv.'} ${action.level}`
       : action.quality ? `Quality ${action.quality}` : '';
-    return [{ ...base, title: entry.name, detail, quantity: action.quantity, artworkHint: `${entry.name} ${entry.category}` }];
+    return [{ ...base, title: entry.name, detail, quantity: action.quantity, artworkHint: `${entry.name} ${entry.category}`, catalogId: entry.id }];
   });
 }
 

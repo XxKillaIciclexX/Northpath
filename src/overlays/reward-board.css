@@ -72,6 +72,13 @@
   line-height: 1;
   filter: drop-shadow(0 .035em 0 #0c0817) drop-shadow(.025em .035em .055em #0009);
 }
+.reward-tile-art-image {
+  position: absolute;
+  inset: 6% 11%;
+  width: 78%;
+  height: 88%;
+  object-fit: contain;
+}
 .reward-tile-badge {
   display: grid;
   place-items: center;

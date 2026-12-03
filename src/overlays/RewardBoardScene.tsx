@@ -1,7 +1,16 @@
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import type { RewardBoard } from './model';
+import type { RewardTile } from './reward-board-model';
 import './overlay-scene.css';
 import './reward-board.css';
+
+function RewardArtwork({ tile }: { tile: RewardTile }) {
+  const [imageFailed, setImageFailed] = useState(false);
+  return <span className="reward-tile-art" aria-hidden="true">
+    {tile.rewardImage && !imageFailed ? <img className="reward-tile-art-image" src={tile.rewardImage} alt="" referrerPolicy="no-referrer"
+      onError={() => setImageFailed(true)} /> : tile.artwork}
+  </span>;
+}
 
 export default function RewardBoardScene({ board }: { board: RewardBoard }) {
   if (!board.tiles.length) return null;
@@ -15,7 +24,7 @@ export default function RewardBoardScene({ board }: { board: RewardBoard }) {
         {board.tiles.map((tile, index) => <li className="reward-tile" data-tone={tile.tone} key={index}>
           <div className="reward-tile-face">
             <span className="reward-tile-trigger">{tile.trigger}</span>
-            <span className="reward-tile-art" aria-hidden="true">{tile.artwork}</span>
+            <RewardArtwork key={tile.rewardImage ?? ''} tile={tile} />
             <div className="reward-tile-caption">
               <span className="reward-tile-title">{tile.quantity !== undefined && <strong>×{tile.quantity} </strong>}{tile.title}</span>
               {tile.detail && <span className="reward-tile-detail">{tile.detail}</span>}

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readOverlayHash, starterOverlay } from '../src/overlays/model.ts';
 import { buildRewardTiles, chosenBoardRules, defaultBoard } from '../src/overlays/reward-board-model.ts';
+import { wikilyArtwork, wikilyImageUrl } from '../src/overlays/wikily-artwork.ts';
 
 const hash = (style, extra = {}) => '#' + new URLSearchParams({ v: '1', style: JSON.stringify(style), ...extra });
 
@@ -43,4 +44,38 @@ test('the board source preserves triggers, rewards and quantities in a bounded s
   }
   assert.equal(readOverlayHash(boardHash({ ...board, tiles: Array(11).fill(tiles[0]) })), null);
   assert.equal(readOverlayHash(boardHash({ ...board, tiles: [{ ...tiles[0], tone: 'arbitrary' }] })), null);
+});
+
+test('reward images match by catalog ID and retain the emoji fallback in OBS', () => {
+  const rule = { id: 'rose', trigger: 'gift', triggerLabel: 'Rose', title: 'Stone', reward: 'item', catalogId: 'Stone',
+    detail: '', quantity: 5, artworkHint: 'Stone Resources' };
+  const art = wikilyArtwork('item', 'Stone');
+  const dodo = wikilyArtwork('dinosaur', 'Dodo');
+  assert.ok(art.image.endsWith('stone_icon.webp'));
+  assert.ok(dodo.image.endsWith('dodo_character_bp_c.webp'));
+  assert.equal(wikilyArtwork('dinosaur', 'Stone').image, undefined);
+  const settings = { ...defaultBoard, tiles: [{ id: 'rose', artwork: '💎', useWikily: true }] };
+  const [tile] = buildRewardTiles([rule], settings);
+  assert.equal(tile.rewardImage, art.image);
+  assert.equal(tile.artwork, '💎');
+  const board = { position: 'center', scale: 100, columns: 5, tiles: [tile] };
+  const hash = '#v=2&board=' + Buffer.from(JSON.stringify(board)).toString('base64url');
+  assert.deepEqual(readOverlayHash(hash), { board });
+
+  const manual = { ...settings, tiles: [{ ...settings.tiles[0], wikilyUrl: dodo.image }] };
+  assert.equal(buildRewardTiles([rule], manual)[0].rewardImage, dodo.image);
+  manual.tiles[0].useWikily = false;
+  assert.equal(buildRewardTiles([rule], manual)[0].rewardImage, undefined);
+});
+
+test('Wikily media links are normalized and other image hosts are rejected', () => {
+  const { image, page } = wikilyArtwork('item', 'Stone');
+  const sourcePath = new URL(image).pathname;
+  const optimized = 'https://img.wikily.gg/unsafe/w:640/' + Buffer.from(image).toString('base64url');
+  assert.equal(wikilyImageUrl(image), image);
+  assert.equal(wikilyImageUrl(optimized), image);
+  assert.equal(wikilyImageUrl('https://wikily.gg/api/media' + sourcePath + '?w=96'), image);
+  for (const value of [page, 'http://media.wikily.gg' + sourcePath, 'https://media.wikily.gg.example.com' + sourcePath,
+    'https://img.wikily.gg/unsafe/w:640/' + Buffer.from('https://example.com/image.webp').toString('base64url'),
+    image.replace('.webp', '.svg')]) assert.equal(wikilyImageUrl(value), undefined);
 });

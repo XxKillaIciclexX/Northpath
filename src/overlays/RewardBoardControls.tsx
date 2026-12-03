@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { OverlayRule } from '../../companion/src/App';
 import { boardLimit, boardTones, type BoardSettings, type BoardTone, type TileSettings } from './reward-board-model';
+import { wikilyArtwork, wikilyImageUrl } from './wikily-artwork';
 
 export default function RewardBoardControls({ rules, chosen, board, change, openRules }: {
   rules: OverlayRule[]; chosen: OverlayRule[]; board: BoardSettings; change: (board: BoardSettings) => void; openRules: () => void;
@@ -10,13 +11,16 @@ export default function RewardBoardControls({ rules, chosen, board, change, open
   const chosenIds = new Set(selectedIds);
   const tile = chosen.find(rule => rule.id === editing) ?? chosen[0];
   const settings = board.tiles.find(entry => entry.id === tile?.id);
+  const wiki = tile && wikilyArtwork(tile.reward, tile.catalogId);
+  const imageText = settings?.wikilyUrl?.trim();
 
   function customize(id: string, patch: Partial<TileSettings>) {
     const current = board.tiles.find(entry => entry.id === id) ?? { id, artwork: '' };
     const stillAvailable = new Set(rules.map(rule => rule.id));
     const other = board.tiles.filter(entry => entry.id !== id && stillAvailable.has(entry.id));
     const next = { ...current, ...patch };
-    change({ ...board, tiles: next.tone || next.artwork.trim() ? [...other.slice(-99), next] : other });
+    const customized = next.tone || next.artwork.trim() || next.useWikily || next.wikilyUrl?.trim();
+    change({ ...board, tiles: customized ? [...other.slice(-99), next] : other });
   }
 
   return <div className="space-y-4">
@@ -56,11 +60,30 @@ export default function RewardBoardControls({ rules, chosen, board, change, open
             {Object.entries(boardTones).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </label>
-        <label className="min-w-0 text-sm text-slate-300">Reward emoji
-          <input className="field mt-1" value={settings?.artwork ?? ''} maxLength={12} placeholder="Automatic"
-            onChange={event => customize(tile.id, { artwork: event.target.value })} />
+        <label className="min-w-0 text-sm text-slate-300">Reward artwork
+          <select aria-label="Reward artwork" className="field mt-1" value={settings?.useWikily ? 'wikily' : 'emoji'}
+            onChange={event => customize(tile.id, { useWikily: event.target.value === 'wikily' })}>
+            <option value="emoji">Emoji</option>
+            <option value="wikily">Wikily image</option>
+          </select>
         </label>
       </div>
+      {settings?.useWikily ? <>
+        <label className="block text-sm text-slate-300">Wikily image URL
+          <input className="field mt-1" type="url" value={settings.wikilyUrl ?? ''} maxLength={1024}
+            placeholder={wiki?.image ? 'Use the matched image' : 'Paste image URL'} aria-invalid={Boolean(imageText && !wikilyImageUrl(imageText))}
+            aria-describedby="wikily-artwork-help" onChange={event => customize(tile.id, { wikilyUrl: event.target.value })} />
+        </label>
+        <p id="wikily-artwork-help" className="text-xs leading-5 text-slate-400">
+          {imageText && !wikilyImageUrl(imageText) ? 'Paste the image address copied from Wikily.'
+            : wiki?.image ? 'Leave blank to use the matched Wikily image, or paste another image address.'
+              : 'Find the artwork on Wikily, right-click it, then select Copy image address.'}
+        </p>
+        {wiki && <a className="text-sm font-medium text-cyan-300 hover:underline" href={wiki.page} target="_blank" rel="noreferrer">Find artwork on Wikily</a>}
+      </> : <label className="block text-sm text-slate-300">Reward emoji
+        <input className="field mt-1" value={settings?.artwork ?? ''} maxLength={12} placeholder="Automatic"
+          onChange={event => customize(tile.id, { artwork: event.target.value })} />
+      </label>}
     </fieldset>}
   </div>;
 }
