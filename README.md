@@ -38,6 +38,8 @@ Open **Companion → Overlay builder** and choose **Reward board** under **Displ
 
 Turn on **Use Wikily artwork by default** to use matched images across the Reward Board. The artwork index matches 1,629 verified items and 405 verified creatures by ARK catalog ID. Under **Customize tile → Reward artwork**, choose **Board default**, **Emoji**, or **Wikily image**. Existing custom emoji take precedence over the board default. To supply an image for a reward, choose **Wikily image**, open **Find artwork on Wikily**, and paste the copied image address into **Wikily image URL**. The tile uses its emoji when an image is unavailable. Copy the updated **Browser source URL** into OBS after changing the board. [Wikily ARK item catalog](https://wikily.gg/ark-survival-ascended/items) · [Wikily ARK creatures](https://wikily.gg/ark-survival-ascended/dinosaurs)
 
+Under **Customize tile → Tile layout**, use the three reward artwork sliders to resize and reposition the image or emoji. Gift tiles also have a **Gift image size** slider and a **Show gift name** checkbox. The preview updates as you edit. **Reset tile layout** restores the default size, position, and gift name for the selected tile.
+
 Select **Copy OBS URL** for a board or banner. In OBS, add a **Browser** source, paste the URL, and set Width to `1920` and Height to `1080`. The board stays on screen. After editing a design or its rules, copy the updated URL into OBS. For event alerts, use **Play sample** in the editor or **Open test source** for a timed sample in OBS.
 
 ## Windows streamer setup

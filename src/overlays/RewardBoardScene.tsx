@@ -21,19 +21,27 @@ export default function RewardBoardScene({ board }: { board: RewardBoard }) {
   return <div className="stream-overlay-stage reward-board-stage">
     <div className="stream-overlay-anchor" data-position={board.position}>
       <ul className="reward-board" style={grid} aria-label="TikTok triggers and ARK rewards">
-        {board.tiles.map((tile, index) => <li className="reward-tile" data-tone={tile.tone} key={index}>
-          <div className="reward-tile-face">
-            <span className="reward-tile-trigger">{tile.trigger}</span>
-            <RewardArtwork key={tile.rewardImage ?? ''} tile={tile} />
-            <div className="reward-tile-caption">
-              <span className="reward-tile-title">{tile.quantity !== undefined && <strong>×{tile.quantity} </strong>}{tile.title}</span>
-              {tile.detail && <span className="reward-tile-detail">{tile.detail}</span>}
+        {board.tiles.map((tile, index) => {
+          const { artworkX = 0, artworkY = 0, artworkScale = 100, giftScale = 100, showGiftName = true } = tile.layout ?? {};
+          const layout = tile.layout && {
+            '--artwork-x': artworkX / 100, '--artwork-y': artworkY / 100,
+            '--artwork-scale': artworkScale / 100, '--gift-scale': giftScale / 100,
+          } as CSSProperties;
+          return <li className="reward-tile" data-tone={tile.tone} key={index} style={layout}
+            aria-label={showGiftName ? undefined : `${tile.trigger} → ${tile.title}`}>
+            <div className="reward-tile-face">
+              {showGiftName && <span className="reward-tile-trigger">{tile.trigger}</span>}
+              <RewardArtwork key={tile.rewardImage ?? ''} tile={tile} />
+              <div className="reward-tile-caption">
+                <span className="reward-tile-title">{tile.quantity !== undefined && <strong>×{tile.quantity} </strong>}{tile.title}</span>
+                {tile.detail && <span className="reward-tile-detail">{tile.detail}</span>}
+              </div>
             </div>
-          </div>
-          {tile.giftImage ? <img key={tile.giftImage} className="reward-tile-gift-image" src={tile.giftImage} alt="" referrerPolicy="no-referrer"
-            onError={event => { event.currentTarget.hidden = true; }} />
-            : tile.badge && <span className="reward-tile-badge" aria-hidden="true">{tile.badge}</span>}
-        </li>)}
+            {tile.giftImage ? <img key={tile.giftImage} className="reward-tile-gift-image" src={tile.giftImage} alt="" referrerPolicy="no-referrer"
+              onError={event => { event.currentTarget.hidden = true; }} />
+              : tile.badge && <span className="reward-tile-badge" aria-hidden="true">{tile.badge}</span>}
+          </li>;
+        })}
       </ul>
     </div>
   </div>;

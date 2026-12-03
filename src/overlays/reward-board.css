@@ -29,6 +29,7 @@
 .reward-tile[data-tone='gold'] { --tile-light: #fff16c; --tile-main: #f39a09; --tile-shadow: #9a5705; --tile-ink: #342107; }
 .reward-tile-face {
   position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -49,6 +50,7 @@
 .reward-tile-trigger {
   display: block;
   position: relative;
+  z-index: 1;
   margin: .42em 1.6em 0 .48em;
   padding: .26em .42em;
   width: fit-content;
@@ -70,6 +72,7 @@
   padding: 0 .12em;
   font-size: 4.9em;
   line-height: 1;
+  transform: translate(calc(var(--tile-width) * var(--artwork-x, 0)), calc(var(--tile-width) * var(--artwork-y, 0))) scale(var(--artwork-scale, 1));
   filter: drop-shadow(0 .035em 0 #0c0817) drop-shadow(.025em .035em .055em #0009);
 }
 .reward-tile-art-image {
@@ -98,14 +101,15 @@
   position: absolute;
   top: -.78em;
   right: -.61em;
-  width: 3.05em;
-  height: 3.05em;
+  width: calc(3.05em * var(--gift-scale, 1));
+  height: calc(3.05em * var(--gift-scale, 1));
   object-fit: contain;
   filter: drop-shadow(.08em .12em .12em #0009);
 }
 .reward-tile-caption {
   display: grid;
   position: relative;
+  z-index: 1;
   gap: .08em;
   place-content: center;
   min-height: 2.25em;

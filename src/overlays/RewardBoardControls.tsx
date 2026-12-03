@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { OverlayRule } from '../../companion/src/App';
-import { boardLimit, boardTones, usesWikily, type BoardSettings, type BoardTone, type TileSettings } from './reward-board-model';
+import { boardLimit, boardTones, tileSliders, usesWikily, type BoardSettings, type BoardTone, type TileSettings } from './reward-board-model';
 import { wikilyArtwork } from './wikily-artwork';
 import { wikilyImageUrl } from './wikily-image-url';
 
@@ -12,6 +12,7 @@ export default function RewardBoardControls({ rules, chosen, board, change, open
   const chosenIds = new Set(selectedIds);
   const tile = chosen.find(rule => rule.id === editing) ?? chosen[0];
   const settings = board.tiles.find(entry => entry.id === tile?.id);
+  const layout = settings?.layout;
   const wiki = tile && wikilyArtwork(tile.reward, tile.catalogId);
   const imageText = settings?.wikilyUrl?.trim();
 
@@ -20,7 +21,8 @@ export default function RewardBoardControls({ rules, chosen, board, change, open
     const stillAvailable = new Set(rules.map(rule => rule.id));
     const other = board.tiles.filter(entry => entry.id !== id && stillAvailable.has(entry.id));
     const next = { ...current, ...patch };
-    const customized = next.tone || next.artwork.trim() || next.useWikily !== undefined || next.wikilyUrl?.trim();
+    const customized = next.tone || next.artwork.trim() || next.useWikily !== undefined || next.wikilyUrl?.trim() ||
+      Object.values(next.layout ?? {}).some(value => value !== undefined);
     change({ ...board, tiles: customized ? [...other.slice(-99), next] : other });
   }
 
@@ -91,6 +93,30 @@ export default function RewardBoardControls({ rules, chosen, board, change, open
         <input className="field mt-1" value={settings?.artwork ?? ''} maxLength={12} placeholder="Automatic"
           onChange={event => customize(tile.id, { artwork: event.target.value })} />
       </label>}
+      <fieldset className="mt-3 space-y-3 border-t border-slate-700 pt-2">
+        <legend className="pr-2 text-sm text-slate-300">Tile layout</legend>
+        {tileSliders.filter(({ key }) => key !== 'giftScale' || tile.trigger === 'gift').map(({ key, label, min, max, initial }) => {
+          const value = layout?.[key] ?? initial;
+          const direction = key === 'artworkX' ? (value < 0 ? 'left' : 'right') : (value < 0 ? 'up' : 'down');
+          const offset = key === 'artworkX' || key === 'artworkY';
+          const valueText = offset ? (value === 0 ? 'Centered' : `${Math.abs(value)}% ${direction}`) : `${value}%`;
+          return <label key={key} className="block text-sm text-slate-300">
+            <span className="flex items-center justify-between gap-2">{label}<span className="shrink-0 tabular-nums text-cyan-200">{valueText}</span></span>
+            <input className="mt-1 block w-full accent-cyan-400" type="range" aria-label={label} aria-valuetext={valueText}
+              min={min} max={max} value={value} onChange={event => {
+                const next = event.currentTarget.valueAsNumber;
+                customize(tile.id, { layout: { ...layout, [key]: next === initial ? undefined : next } });
+              }} />
+          </label>;
+        })}
+        {tile.trigger === 'gift' && <label className="flex items-start gap-2 text-sm text-slate-300">
+          <input className="mt-1 accent-cyan-400" type="checkbox" checked={layout?.showGiftName !== false}
+            onChange={event => customize(tile.id, { layout: { ...layout, showGiftName: event.currentTarget.checked ? undefined : false } })} />
+          Show gift name
+        </label>}
+        {Object.values(layout ?? {}).some(value => value !== undefined) && <button type="button" className="text-sm font-medium text-cyan-300 hover:underline"
+          onClick={() => customize(tile.id, { layout: undefined })}>Reset tile layout</button>}
+      </fieldset>
     </fieldset>}
   </div>;
 }

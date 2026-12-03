@@ -50,6 +50,31 @@ test('the board source preserves triggers, rewards and quantities in a bounded s
   assert.equal(readOverlayHash(boardHash({ ...board, tiles: [{ ...tiles[0], tone: 'arbitrary' }] })), null);
 });
 
+test('per-tile artwork placement and gift display survive saved settings and the OBS link', () => {
+  const rule = { id: 'rose', trigger: 'gift', giftId: '5655', triggerLabel: 'Rose', title: 'Stone', reward: 'item',
+    detail: '', quantity: 5, artworkHint: 'Stone Resources' };
+  const layout = { artworkX: -15, artworkY: 20, artworkScale: 130, giftScale: 75, showGiftName: false };
+  const project = { ...defaultBoard, tiles: [{ id: 'rose', artwork: '', layout }] };
+  const settings = parseBoardSettings(JSON.parse(JSON.stringify(project)));
+  assert.deepEqual(settings.tiles[0].layout, layout);
+  const giftImage = 'https://p16-webcast.tiktokcdn.com/img/rose.webp';
+  const images = new Map([['5655', giftImage]]);
+  const [gift] = buildRewardTiles([rule], settings, images);
+  assert.deepEqual(gift.layout, layout);
+  assert.equal(gift.trigger, 'Rose');
+  assert.equal(gift.giftImage, giftImage);
+  const [follow] = buildRewardTiles([{ ...rule, trigger: 'follow', triggerLabel: 'New follower' }], settings, images);
+  assert.deepEqual(follow.layout, { artworkX: -15, artworkY: 20, artworkScale: 130 });
+  assert.equal(follow.badge, '⭐');
+  const board = { position: 'center', scale: 100, columns: 5, tiles: [gift, follow] };
+  const boardHash = value => '#v=2&board=' + Buffer.from(JSON.stringify(value)).toString('base64url');
+  assert.deepEqual(readOverlayHash(boardHash(board)), { board });
+  for (const invalid of [{ artworkX: -26 }, { artworkY: '10' }, { artworkScale: 176 }, { giftScale: 49 }, { showGiftName: 0 }, []]) {
+    assert.equal(parseBoardSettings({ ...project, tiles: [{ ...project.tiles[0], layout: invalid }] }), null);
+    assert.equal(readOverlayHash(boardHash({ ...board, tiles: [{ ...gift, layout: invalid }] })), null);
+  }
+});
+
 test('reward images match by catalog ID and retain the emoji fallback in OBS', () => {
   const rule = { id: 'rose', trigger: 'gift', triggerLabel: 'Rose', title: 'Stone', reward: 'item', catalogId: 'Stone',
     detail: '', quantity: 5, artworkHint: 'Stone Resources' };
