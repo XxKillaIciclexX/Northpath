@@ -1,0 +1,26 @@
+.overlay-editor-canvas {
+  aspect-ratio: 16 / 9;
+  position: relative;
+  border: 1px solid #32445a;
+  border-radius: 12px;
+  background-color: #0a1320;
+  background-image: conic-gradient(#111f32 25%, transparent 0 50%, #111f32 0 75%, transparent 0);
+  background-size: 24px 24px;
+}
+.overlay-template {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 8px 5px;
+  border: 1px solid #33465b;
+  border-radius: 10px;
+  background: #0a1524;
+  color: #cbd5e1;
+  font-size: 11px;
+  text-align: center;
+}
+.overlay-template:hover, .overlay-template[aria-pressed='true'] { border-color: #67e8f9; color: #e0f7fa; }
+.overlay-template[aria-pressed='true'] { background: #183344; }
+.overlay-template-swatch { display: block; height: 24px; margin: 0 4px; border: 1px solid var(--swatch); border-radius: 6px; background: #18384a; }
+.overlay-template[data-template='arcade'] .overlay-template-swatch { margin-right: 7px; border-radius: 0; box-shadow: 3px 3px var(--swatch); background: #20182d; }
+.overlay-template[data-template='lower'] .overlay-template-swatch { border-width: 0 0 0 3px; border-radius: 0; background: linear-gradient(90deg, #243448, transparent); }

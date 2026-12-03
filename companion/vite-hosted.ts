@@ -3,7 +3,7 @@ import { normalizePath, type Plugin } from 'vite';
 
 export const companionIndex = fileURLToPath(new URL('./index.html', import.meta.url));
 
-export function hostedCompanion(accountOrigin?: string, agentConfig?: { supabaseUrl: string; publishableKey: string; relayUrl?: string }, relayOrigin?: string): Plugin {
+export function hostedCompanion(accountOrigin?: string, agentConfig?: { supabaseUrl: string; publishableKey: string; relayUrl?: string }, relayOrigin?: string, websiteWorkspace = false): Plugin {
   let building = false;
   return {
     name: 'hosted-companion',
@@ -23,7 +23,7 @@ export function hostedCompanion(accountOrigin?: string, agentConfig?: { supabase
       handler(html, context) {
         if (normalizePath(context.filename) !== normalizePath(companionIndex)) return;
         return {
-          html: accountOrigin ? html.replace('src="./src/main.tsx"', 'src="/src/companion-account-entry.tsx"') : html,
+          html: websiteWorkspace ? html.replace('src="./src/main.tsx"', 'src="/src/companion-account-entry.tsx"') : html,
           tags: building ? [{
             tag: 'meta',
             attrs: { 'http-equiv': 'Content-Security-Policy', content: `connect-src ${[accountOrigin, relayOrigin].filter(Boolean).join(' ') || "'none'"}` },

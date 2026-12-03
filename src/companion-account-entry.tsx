@@ -7,6 +7,7 @@ import RelayRegistry from './components/RelayRegistry';
 import StreamerConnections from './components/StreamerConnections';
 import WebsiteAccount from './components/WebsiteAccount';
 import WindowsDownload from './components/WindowsDownload';
+import OverlayBuilder from './overlays/OverlayBuilder';
 import { websiteAuth } from './lib/website-auth';
 import { relay } from './lib/relay-client';
 import '../companion/src/index.css';
@@ -17,6 +18,7 @@ type DraftSync = { enabled?: boolean; online?: boolean; revision?: string; state
 const accountDraftsEnabled = import.meta.env.VITE_SUPABASE_COMPANION_DRAFTS_ENABLED === 'true';
 const websiteLinkEnabled = import.meta.env.VITE_SUPABASE_COMPANION_LINK_ENABLED === 'true';
 const relayUrl = import.meta.env.VITE_ICEPACK_RELAY_URL?.trim();
+const accountWorkspaceEnabled = websiteLinkEnabled || accountDraftsEnabled || Boolean(relayUrl);
 const conflictMessage = 'The saved draft changed during this save. Load the latest draft before trying again.';
 
 function accountCopy({ rules, kits }: AccountDraft): AccountDraft {
@@ -148,6 +150,7 @@ function AccountWorkspace({ client }: { client: Client }) {
 
   if (session === undefined) return <p role="status" className="p-8">Opening your Companion workspace…</p>;
   return <App key={session?.user.id ?? 'guest'} accountId={session?.user.id} accountControl={<WebsiteAccount />}
+    overlaysPanel={<OverlayBuilder workspaceId={session?.user.id} />}
     loadGiftCatalog={token && relayUrl ? loadGiftCatalog : undefined}
     renderConnections={openPage => session && websiteLinkEnabled
       ? <StreamerConnections client={client} userId={session.user.id} token={session.access_token} relayUrl={relayUrl}
@@ -165,5 +168,5 @@ function AccountWorkspace({ client }: { client: Client }) {
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode>
-  {websiteAuth ? <AccountWorkspace client={websiteAuth} /> : <App />}
+  {websiteAuth && accountWorkspaceEnabled ? <AccountWorkspace client={websiteAuth} /> : <App overlaysPanel={<OverlayBuilder />} />}
 </StrictMode>);

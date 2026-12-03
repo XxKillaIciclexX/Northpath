@@ -4,8 +4,8 @@ import { defineConfig, loadEnv, type Connect } from 'vite';
 import react from '@vitejs/plugin-react';
 import { companionIndex, hostedCompanion } from './companion/vite-hosted.ts';
 
-const serveCompanion: Connect.NextHandleFunction = (request, response, next) => {
-  const location = request.url?.replace(/^\/companion(?=\?|$)/, '/companion/');
+const serveWebsitePage: Connect.NextHandleFunction = (request, response, next) => {
+  const location = request.url?.replace(/^\/(companion|overlay)(?=\?|$)/, '/$1/');
   if (location && location !== request.url) {
     response.writeHead(307, { Location: location }).end();
     return;
@@ -65,15 +65,16 @@ export default defineConfig(({ mode }) => {
   } : undefined;
 
   return {
-    plugins: [react(), hostedCompanion(accountOrigin, agentConfig, relay?.origin), {
+    plugins: [react(), hostedCompanion(accountOrigin, agentConfig, relay?.origin, true), {
       name: 'companion-route',
-      configureServer: server => { server.middlewares.use(serveCompanion); },
-      configurePreviewServer: server => { server.middlewares.use(serveCompanion); },
+      configureServer: server => { server.middlewares.use(serveWebsitePage); },
+      configurePreviewServer: server => { server.middlewares.use(serveWebsitePage); },
     }],
     optimizeDeps: { exclude: ['lucide-react'] },
     build: {
       rolldownOptions: {
-        input: [fileURLToPath(new URL('./index.html', import.meta.url)), companionIndex],
+        input: [fileURLToPath(new URL('./index.html', import.meta.url)), companionIndex,
+          fileURLToPath(new URL('./overlay/index.html', import.meta.url))],
       },
     },
   };

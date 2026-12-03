@@ -32,6 +32,12 @@ The hosted dashboard supports [account drafts](supabase/README.md#7-save-compani
 
 The [relay guide](relay/README.md) covers server registration, access approval, live Rose delivery, hosted reward tests, and importing and exporting owner whitelists.
 
+## OBS overlay builder
+
+Open **Companion → Overlay builder**. Create a design, pick a template, and adjust the text, position, size, and colors. The checkerboard represents transparency. Use **Play sample** to preview a gift, likes, follower, or Super Fan alert. Designs save in the current browser workspace.
+
+For an always-visible banner, choose **Banner** and select **Copy OBS URL**. In OBS, add a **Browser** source, paste the URL, and set Width to `1920` and Height to `1080`. After editing, copy the updated URL into OBS. For an alert sample, use **Open test source** and paste that tab's URL into OBS. The sample clears when its duration ends. Live TikFinity and ARK events are a separate integration.
+
 ## Windows streamer setup
 
 The streamer installer includes Node.js, the ARK engine, direct TikFinity Desktop input, and the one-shot TikFinity simulator. Use [the Northpath dashboard](https://northpath.ai/companion) for Gift Rules and Kits. The Start menu app starts and stops the two local services and controls live rewards.

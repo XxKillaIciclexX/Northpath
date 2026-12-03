@@ -1,0 +1,185 @@
+import { useEffect, useState, type CSSProperties } from 'react';
+import { Copy, ExternalLink, Play, Plus, Trash2 } from 'lucide-react';
+import OverlayScene from './OverlayScene';
+import { getOverlayUrl, loadOverlayProjects, motions, positions, sampleEvents, starterOverlay, templates, type OverlayProject, type OverlayStyle, type SampleEvent } from './model';
+import './overlay-builder.css';
+
+const projectLimit = 30;
+const colorFields = [['accent', 'Accent color'], ['color', 'Text color']] as const;
+const sliderFields = [
+  { key: 'scale', label: 'Size', min: 60, max: 150, suffix: '%' },
+  { key: 'opacity', label: 'Background opacity', min: 0, max: 100, suffix: '%' },
+  { key: 'duration', label: 'Alert duration', min: 2, max: 15, suffix: ' s' },
+] as const;
+
+export default function OverlayBuilder({ workspaceId = 'guest' }: { workspaceId?: string }) {
+  const storageKey = `northpath.icepack.overlays.v1.${workspaceId}`;
+  const [projects, setProjects] = useState(() => loadOverlayProjects(storageKey));
+  const [selectedId, setSelectedId] = useState(() => projects[0].id);
+  const [sample, setSample] = useState<SampleEvent>('gift');
+  const [trial, setTrial] = useState<{ event: SampleEvent; key: number }>();
+  const [message, setMessage] = useState('');
+  const [saveError, setSaveError] = useState(false);
+  const selected = projects.find(project => project.id === selectedId) ?? projects[0];
+  const style = selected.style;
+  const source = getOverlayUrl(style);
+
+  useEffect(() => {
+    try { localStorage.setItem(storageKey, JSON.stringify(projects)); }
+    catch { setSaveError(true); }
+  }, [projects, storageKey]);
+
+  useEffect(() => {
+    if (!trial) return;
+    const timeout = window.setTimeout(() => setTrial(undefined), style.duration * 1000);
+    return () => window.clearTimeout(timeout);
+  }, [trial, style.duration]);
+
+  function updateProject(patch: Partial<OverlayProject>) {
+    setMessage('');
+    setProjects(current => current.map(project => project.id === selected.id ? { ...project, ...patch } : project));
+  }
+
+  function addOverlay() {
+    const id = crypto.randomUUID();
+    setProjects(current => [...current, { id, name: 'Untitled overlay', style: { ...starterOverlay.style } }]);
+    setSelectedId(id);
+    setTrial(undefined);
+    setMessage('');
+  }
+
+  function deleteOverlay() {
+    if (projects.length < 2 || !window.confirm(`Delete “${selected.name || 'Untitled overlay'}” from this browser?`)) return;
+    const remaining = projects.filter(project => project.id !== selected.id);
+    setProjects(remaining);
+    setSelectedId(remaining[0].id);
+    setTrial(undefined);
+    setMessage('Overlay deleted. Previously copied OBS links still use their original settings.');
+  }
+
+  function updateStyle(patch: Partial<OverlayStyle>) {
+    updateProject({ style: { ...style, ...patch } });
+  }
+
+  function play(event = sample) {
+    setTrial({ event, key: performance.now() });
+  }
+
+  async function copySource() {
+    try {
+      await navigator.clipboard.writeText(source);
+      setMessage('OBS browser source URL copied.');
+    } catch { setMessage('Select the browser source URL below and copy it.'); }
+  }
+
+  return <div className="space-y-5">
+    <div className="flex flex-wrap items-end gap-3">
+      <label className="block w-full max-w-xs text-sm text-slate-300">Saved overlays
+        <select className="field mt-1" aria-label="Saved overlays" value={selected.id} onChange={event => { setSelectedId(event.target.value); setTrial(undefined); setMessage(''); }}>
+          {projects.map(project => <option key={project.id} value={project.id}>{project.name || 'Untitled overlay'}</option>)}
+        </select>
+      </label>
+      <button type="button" className="btn btn-ghost" onClick={addOverlay} disabled={projects.length >= projectLimit}><Plus size={16} /> New overlay</button>
+      {projects.length > 1 && <button type="button" className="btn btn-ghost" onClick={deleteOverlay}><Trash2 size={15} /> Delete overlay</button>}
+      <p className="pb-2 text-xs text-slate-400" role={saveError ? 'alert' : undefined}>
+        {saveError ? 'Browser storage is unavailable. Copy the OBS URL to keep this design.' : 'Saved in this browser'}
+      </p>
+    </div>
+
+    <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(300px,340px)]">
+      <div className="min-w-0 space-y-5">
+        <section className="panel min-w-0 p-4 sm:p-5" aria-labelledby="overlay-preview-title">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold text-white" id="overlay-preview-title">Preview</h2>
+            <span className="text-xs tabular-nums text-slate-400">1920 × 1080</span>
+          </div>
+          <div className="overlay-editor-canvas">
+            <OverlayScene key={trial?.key ?? 'banner'} style={style} event={trial ? sampleEvents[trial.event] : undefined} />
+          </div>
+          <div className="mt-4 flex flex-wrap items-end gap-2">
+            <label className="text-sm text-slate-300">Sample event
+              <select className="field mt-1" aria-label="Sample event" value={sample} onChange={event => setSample(event.target.value as SampleEvent)}>
+                {Object.entries(sampleEvents).map(([key, event]) => <option key={key} value={key}>{event.label}</option>)}
+              </select>
+            </label>
+            <button type="button" className="btn btn-primary" onClick={() => play()}><Play size={15} /> Play sample</button>
+          </div>
+        </section>
+
+        <section className="panel p-4 sm:p-5" aria-labelledby="overlay-source-title">
+          <h2 className="font-semibold text-white" id="overlay-source-title">OBS browser source</h2>
+          <p className="mt-2 text-sm text-slate-300">Add a Browser source in OBS, paste this URL, and set Width to 1920 and Height to 1080. Copy again after editing.</p>
+          {style.mode === 'alert' && <p className="mt-2 text-sm text-slate-300">Event alerts are preview-only in this build. Use the test source to try an alert in OBS.</p>}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button type="button" className="btn btn-primary" onClick={() => void copySource()}><Copy size={16} /> Copy OBS URL</button>
+            <a className="btn btn-ghost" href={getOverlayUrl(style, sample)} target="_blank" rel="noreferrer"><ExternalLink size={15} /> Open test source</a>
+          </div>
+          <label className="mt-3 block text-sm text-slate-300">Browser source URL
+            <input className="field mt-1 font-mono text-xs" value={source} readOnly onFocus={event => event.target.select()} />
+          </label>
+          {message && <p className="mt-3 text-sm text-emerald-200" role="status">{message}</p>}
+        </section>
+      </div>
+
+      <section className="panel min-w-0 space-y-4 self-start p-4 sm:p-5" aria-labelledby="overlay-design-title">
+        <h2 id="overlay-design-title" className="font-semibold text-white">Design</h2>
+        <label className="block text-sm text-slate-300">Overlay name
+          <input className="field mt-1" value={selected.name} maxLength={48} onChange={event => updateProject({ name: event.target.value })} />
+        </label>
+        <fieldset>
+          <legend className="mb-2 text-sm text-slate-300">Template</legend>
+          <div className="grid grid-cols-3 gap-2">
+            {Object.entries(templates).map(([key, template]) => <button type="button" key={key} aria-pressed={style.template === key}
+              className="overlay-template" data-template={key} style={{ '--swatch': template.accent } as CSSProperties}
+              onClick={() => updateStyle({ template: key as OverlayStyle['template'], accent: template.accent })}>
+              <span className="overlay-template-swatch" aria-hidden="true" /><span>{template.label}</span>
+            </button>)}
+          </div>
+        </fieldset>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="min-w-0 text-sm text-slate-300">Display
+            <select className="field mt-1" aria-label="Display" value={style.mode} onChange={event => {
+              const mode = event.target.value === 'alert' ? 'alert' : 'banner';
+              updateStyle({ mode });
+              if (mode === 'alert') play();
+              else setTrial(undefined);
+            }}><option value="banner">Banner</option><option value="alert">Event alert</option></select>
+          </label>
+          <label className="min-w-0 text-sm text-slate-300">Position
+            <select className="field mt-1" aria-label="Position" value={style.position} onChange={event => updateStyle({ position: event.target.value as OverlayStyle['position'] })}>
+              {Object.entries(positions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>
+        </div>
+        {style.mode === 'banner' ? <>
+          <label className="block text-sm text-slate-300">Title<input className="field mt-1" value={style.title} maxLength={70} onChange={event => updateStyle({ title: event.target.value })} /></label>
+          <label className="block text-sm text-slate-300">Subtitle<input className="field mt-1" value={style.subtitle} maxLength={100} onChange={event => updateStyle({ subtitle: event.target.value })} /></label>
+        </> : <>
+          <label className="block text-sm text-slate-300">Custom alert title
+            <input className="field mt-1" value={style.alertTitle} maxLength={70} placeholder={sampleEvents[sample].title}
+              onChange={event => { updateStyle({ alertTitle: event.target.value }); if (!trial) play(); }} />
+          </label>
+          <label className="block text-sm text-slate-300">Custom alert subtitle
+            <input className="field mt-1" value={style.alertSubtitle} maxLength={100} placeholder={sampleEvents[sample].subtitle}
+              onChange={event => { updateStyle({ alertSubtitle: event.target.value }); if (!trial) play(); }} />
+          </label>
+        </>}
+        <div className="grid grid-cols-2 gap-3">
+          {colorFields.map(([field, label]) => <label key={field} className="min-w-0 text-sm text-slate-300">{label}
+            <input className="field mt-1 !px-2" type="color" value={style[field]} onChange={event => updateStyle({ [field]: event.target.value })} />
+          </label>)}
+        </div>
+        <label className="block text-sm text-slate-300">Alert animation
+          <select className="field mt-1" aria-label="Alert animation" value={style.motion} onChange={event => updateStyle({ motion: event.target.value as OverlayStyle['motion'] })}>
+            {Object.entries(motions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+        {sliderFields.map(({ key, label, min, max, suffix }) => <label key={key} className="block text-sm text-slate-300">
+          <span className="flex items-center justify-between gap-2">{label}<span className="tabular-nums text-cyan-200">{style[key]}{suffix}</span></span>
+          <input className="mt-2 block w-full accent-cyan-400" type="range" aria-label={label} min={min} max={max} value={style[key]}
+            onChange={event => updateStyle({ [key]: Number(event.target.value) })} />
+        </label>)}
+      </section>
+    </div>
+  </div>;
+}

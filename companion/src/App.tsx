@@ -8,7 +8,7 @@ import type { ChangeEvent, ReactNode } from 'react';
 import {
   Activity, ArrowRight, Boxes, Check, ChevronDown, ChevronRight,
   Database, Download, Gamepad2, Gift, Layers3, LayoutDashboard,
-  Menu, Monitor, Plus, Radio, RotateCcw, Search, Settings2, ShieldAlert, ShieldCheck,
+  Menu, Monitor, Paintbrush, Plus, Radio, RotateCcw, Search, Settings2, ShieldAlert, ShieldCheck,
   Trash2, Upload, WifiOff, X, Zap,
 } from 'lucide-react';
 import rawCatalog from './catalog.json';
@@ -44,11 +44,12 @@ export type AccountDraftPanelProps = {
 type AppProps = {
   accountId?: string;
   accountControl?: ReactNode;
+  overlaysPanel?: ReactNode;
   renderConnections?: (openPage: (page: 'rules' | 'settings') => void) => ReactNode;
   loadGiftCatalog?: GiftCatalogLoader;
   renderAccountDrafts?: (props: AccountDraftPanelProps) => ReactNode;
 };
-type Page = 'overview' | 'rules' | 'kits' | 'catalog' | 'connections' | 'recovery' | 'settings';
+type Page = 'overview' | 'rules' | 'kits' | 'catalog' | 'overlays' | 'connections' | 'recovery' | 'settings';
 type AgentStatus = {
   online: boolean;
   engineOnline: boolean;
@@ -177,11 +178,11 @@ const sections: { page: Page; label: string; icon: typeof LayoutDashboard }[] = 
   { page: 'rules', label: 'Reward rules', icon: Gift },
   { page: 'kits', label: 'Kit builder', icon: Boxes },
   { page: 'catalog', label: 'ARK catalog', icon: Database },
+  { page: 'overlays', label: 'Overlay builder', icon: Paintbrush },
   { page: 'connections', label: 'Connections', icon: Radio },
   { page: 'recovery', label: 'Recovery', icon: Database },
   { page: 'settings', label: 'Settings', icon: Settings2 },
 ];
-const availableSections = localControlsEnabled ? sections : sections.filter(({ page }) => page !== 'recovery');
 const SectionTitle = ({ title, subtitle, extra }: { title: string; subtitle: string; extra?: ReactNode }) => (
   <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
     <div><h1 className="text-2xl font-bold tracking-tight text-white md:text-3xl">{title}</h1><p className="mt-2 text-sm text-slate-400">{subtitle}</p></div>
@@ -259,10 +260,15 @@ function ActionEditor({ value, onChange, kits, allowKit = true }: { value: Actio
   </div>;
 }
 
-function App({ accountId, accountControl, renderConnections, loadGiftCatalog, renderAccountDrafts }: AppProps) {
+function App({ accountId, accountControl, overlaysPanel, renderConnections, loadGiftCatalog, renderAccountDrafts }: AppProps) {
   const storageKey = accountId ? `${STORAGE_KEY}.account.${accountId}` : STORAGE_KEY;
   const [config, setConfig] = useState(() => loadConfig(storageKey));
-  const [page, setPage] = useState<Page>(() => !standalonePreview && window.location.hash === '#connections' ? 'connections' : 'overview');
+  const [page, setPage] = useState<Page>(() => {
+    if (!standalonePreview && window.location.hash === '#connections') return 'connections';
+    if (overlaysPanel && window.location.hash === '#overlays') return 'overlays';
+    return 'overview';
+  });
+  const availableSections = sections.filter(({ page }) => (page !== 'recovery' || localControlsEnabled) && (page !== 'overlays' || overlaysPanel));
   const [menuOpen, setMenuOpen] = useState(false);
   const [ruleOpen, setRuleOpen] = useState<string | null>(null);
   const [kitOpen, setKitOpen] = useState<string | null>(null);
@@ -368,9 +374,10 @@ function App({ accountId, accountControl, renderConnections, loadGiftCatalog, re
       window.location.assign('/first-run.html#connections');
       return;
     }
-    if (p === 'connections' || window.location.hash === '#connections') {
+    const anchoredPage = p === 'connections' || p === 'overlays';
+    if (anchoredPage || ['#connections', '#overlays'].includes(window.location.hash)) {
       const location = new URL(window.location.href);
-      location.hash = p === 'connections' ? 'connections' : '';
+      location.hash = anchoredPage ? p : '';
       window.history.replaceState(window.history.state, '', location);
     }
     setPage(p);
@@ -640,6 +647,10 @@ function App({ accountId, accountControl, renderConnections, loadGiftCatalog, re
               <button type="button" className="btn btn-ghost" disabled={catalogPageEnd === filteredEntries.length} onClick={() => setCatalogPage(catalogPage + 1)}>Next page</button>
             </div>
           )}
+        </>}
+        {page === 'overlays' && overlaysPanel && <>
+          <SectionTitle title="Overlay builder" subtitle="Design a banner or event alert for your OBS scene." />
+          {overlaysPanel}
         </>}
         {!localServicesEnabled && page === 'connections' && <>
           <SectionTitle title="Connections" subtitle="Connect the Windows Companion to your Northpath account."/>
