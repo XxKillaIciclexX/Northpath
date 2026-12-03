@@ -1,6 +1,7 @@
 Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
+!include "WordFunc.nsh"
 
 !ifdef STREAMER_SETUP
 !define PRODUCT "Ice Pack Companion Streamer"
@@ -8,6 +9,8 @@ Unicode true
 !define INSTALL_FOLDER "${INSTALL_PARENT}\app"
 !define SHORTCUT "$SMPROGRAMS\${PRODUCT}.lnk"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\IcePackCompanionStreamer"
+!define PREVIOUS_APP "${INSTALL_PARENT}\previous-app"
+Var Upgrade
 !else
 !define PRODUCT "Ice Pack Companion Pilot"
 !define INSTALL_PARENT "$LOCALAPPDATA\IcePackCompanionPilot"
@@ -44,9 +47,50 @@ Function .onInit
   SetRegView 64
   SetShellVarContext current
   StrCpy $INSTDIR "${INSTALL_FOLDER}"
+  !ifdef STREAMER_SETUP
+  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\Northpath.IcePackCompanionSetup") p.r0 ?e'
+  Pop $1
+  ${If} $0 == 0
+  ${OrIf} $1 == 183
+    MessageBox MB_ICONSTOP "Close the other Companion setup window and try again."
+    Abort
+  ${EndIf}
+  StrCpy $Upgrade 0
+  IfFileExists "$INSTDIR\*.*" streamer_existing
+  IfFileExists "${PREVIOUS_APP}\streamer-install.json" streamer_recover ready
+  streamer_recover:
+    ClearErrors
+    Rename "${PREVIOUS_APP}" "$INSTDIR"
+    IfErrors streamer_unavailable
+  streamer_existing:
+    IfFileExists "$INSTDIR\streamer-install.json" 0 streamer_unavailable
+    ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "DisplayVersion"
+    ${VersionCompare} "${PILOT_VERSION}" "$0" $1
+    ${If} $1 == 2
+      MessageBox MB_ICONSTOP "A newer version of Companion is already installed."
+      Abort
+    ${EndIf}
+    StrCpy $Upgrade 1
+    StrCpy $2 0
+  wait_for_app:
+    System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Local\Northpath.IcePackCompanionStreamer") p.r0'
+    StrCmp $0 0 ready
+    System::Call 'kernel32::CloseHandle(p r0)'
+    IntOp $2 $2 + 1
+    ${If} $2 >= 25
+      MessageBox MB_ICONSTOP "Stop Companion in Operations Center, close the app, then run setup again."
+      Abort
+    ${EndIf}
+    Sleep 200
+    Goto wait_for_app
+  streamer_unavailable:
+    MessageBox MB_ICONSTOP "Setup could not open the existing Companion installation."
+    Abort
+  !else
   IfFileExists "$INSTDIR\*.*" 0 ready
   MessageBox MB_ICONSTOP "This app is already installed. Open it from the Start menu or uninstall it before reinstalling."
   Abort
+  !endif
   ready:
 FunctionEnd
 
@@ -64,8 +108,25 @@ Section "Install Companion"
   WriteUninstaller "$0\Uninstall.exe"
   IfErrors cleanup
   SetOutPath "${INSTALL_PARENT}"
+  !ifdef STREAMER_SETUP
+  ${If} $Upgrade == 1
+    System::Call 'kernel32::CreateFileW(w "$INSTDIR\runtime\node.exe", i 0x40000000, i 0, p 0, i 3, i 0x80, p 0) p.r1'
+    ${If} $1 == -1
+      MessageBox MB_ICONSTOP "Stop Companion services before upgrading."
+      Goto cleanup
+    ${EndIf}
+    System::Call 'kernel32::CloseHandle(p r1)'
+    ClearErrors
+    IfFileExists "${PREVIOUS_APP}\streamer-install.json" 0 preserve_app
+    RMDir /r "${PREVIOUS_APP}"
+    IfErrors cleanup
+    preserve_app:
+    Rename "$INSTDIR" "${PREVIOUS_APP}"
+    IfErrors cleanup
+  ${EndIf}
+  !endif
   Rename "$0" "$INSTDIR"
-  IfErrors cleanup
+  IfErrors replace_failed
 
   SetOutPath "$INSTDIR"
   !ifdef STREAMER_SETUP
@@ -82,14 +143,32 @@ Section "Install Companion"
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
   IfErrors rollback
+  !ifdef STREAMER_SETUP
+  ${If} $Upgrade == 1
+    RMDir /r "${PREVIOUS_APP}"
+  ${EndIf}
+  !endif
   Goto done
 
   rollback:
     SetOutPath "${INSTALL_PARENT}"
+    !ifdef STREAMER_SETUP
+    ${If} $Upgrade == 1
+      RMDir /r "$INSTDIR"
+      Rename "${PREVIOUS_APP}" "$INSTDIR"
+      Goto failed
+    ${EndIf}
+    !endif
     Delete "${SHORTCUT}"
     DeleteRegKey HKCU "${UNINSTALL_KEY}"
     RMDir /r "$INSTDIR"
     Goto failed
+  replace_failed:
+    !ifdef STREAMER_SETUP
+    ${If} $Upgrade == 1
+      Rename "${PREVIOUS_APP}" "$INSTDIR"
+    ${EndIf}
+    !endif
   cleanup:
     SetOutPath "${INSTALL_PARENT}"
     RMDir /r "$0"

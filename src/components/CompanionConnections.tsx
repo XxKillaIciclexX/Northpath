@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { Download } from 'lucide-react';
+import { windowsCompanionDownload } from '../lib/windows-companion-download';
 
 type Device = {
   seen_at: string | null;
@@ -75,6 +77,13 @@ export default function CompanionConnections({ client, userId }: { client: Supab
 
   return <section className="panel max-w-xl p-5 md:p-6" aria-labelledby="windows-connection-title">
     <h2 id="windows-connection-title" className="font-semibold text-white">Windows Companion</h2>
+    {windowsCompanionDownload && !device && <div className="mt-4 space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <a className="btn btn-primary" href={windowsCompanionDownload.setup}><Download size={16} /> Download for Windows</a>
+        <a className="text-sm text-cyan-300 hover:underline" href={windowsCompanionDownload.checksum}>SHA-256</a>
+      </div>
+      <p className="text-sm text-slate-400">v{windowsCompanionDownload.version} · Windows x64. Run setup, then open Ice Pack Companion Streamer from Start.</p>
+    </div>}
     {statusError && <p className="mt-3 text-sm text-rose-200" role="alert">Could not read the Windows connection. Check that the Companion device migration is applied.</p>}
     {device && <div className="mt-4 space-y-2 text-sm text-slate-300" aria-live="polite">
       <p>{online ? 'Windows app connected' : device.seen_at ? 'Windows app offline' : 'Waiting for the Windows app to check in'}</p>

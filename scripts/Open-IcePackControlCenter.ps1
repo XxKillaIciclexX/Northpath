@@ -27,6 +27,11 @@ if ($streamer) {
     $appMutex = [System.Threading.Mutex]::new($true, 'Local\Northpath.IcePackCompanionStreamer', [ref]$firstWindow)
     if (-not $firstWindow) { $appMutex.Dispose(); return }
     try {
+        $setupMutex = $null
+        if ([System.Threading.Mutex]::TryOpenExisting('Local\Northpath.IcePackCompanionSetup', [ref]$setupMutex)) {
+            $setupMutex.Dispose()
+            throw 'Finish Windows setup before opening Companion.'
+        }
         . (Join-Path $PSScriptRoot 'IcePack-StreamerCommon.ps1')
         Initialize-IcePackStreamer
     } catch {
@@ -364,6 +369,13 @@ if (-not $streamer) {
     $startButton = New-ActionButton 'Legacy startup'
     $folderButton = New-ActionButton 'Open project folder'
     Add-ActionRow $tools @($startButton, $folderButton)
+} else {
+    $updates = New-Card $content 'Windows updates'
+    $streamerUpdateLabel = New-Text '' 10 $false $theme.Muted
+    $streamerUpdateLabel.MaximumSize = [System.Drawing.Size]::new(415, 0)
+    Add-Row $updates $streamerUpdateLabel
+    $streamerUpdateButton = New-ActionButton 'Check for updates'
+    Add-ActionRow $updates @($streamerUpdateButton)
 }
 
 $footer = New-Stack
@@ -1003,5 +1015,6 @@ $form.Add_FormClosed({
     # Existing ownership checks still govern the managed services.
     if ($null -ne $script:managedProcess) { $script:managedProcess.Dispose() }
 })
+if ($streamer) { . (Join-Path $PSScriptRoot 'windows/StreamerUpdate.ps1') }
 try { [void]$form.ShowDialog() }
 finally { if ($streamer) { $appMutex.Dispose() } }

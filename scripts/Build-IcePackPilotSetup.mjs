@@ -111,7 +111,7 @@ async function stageStreamer(values, payload, scratch, version) {
     'Stop-IcePackCompanionManaged.ps1', 'Stop-IcePackBackground.ps1',
     'AutoBackup-IcePackConfiguration.ps1', 'Backup-IcePackConfiguration.ps1',
   ]);
-  await copyEntries(join(here, 'windows'), join(scripts, 'windows'), ['WebsiteConnection.mjs']);
+  await copyEntries(join(here, 'windows'), join(scripts, 'windows'), ['WebsiteConnection.mjs', 'StreamerUpdate.mjs', 'StreamerUpdate.ps1']);
   await writeFile(join(payload, 'streamer-install.json'), JSON.stringify({ version }) + '\n');
 }
 
