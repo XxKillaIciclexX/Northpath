@@ -1,11 +1,13 @@
-import { StrictMode, useEffect, useRef, useState } from 'react';
+import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Session } from '@supabase/supabase-js';
 import App, { type AccountDraft, type AccountDraftPanelProps } from '../companion/src/App';
+import type { TikTokGiftCatalog } from '../companion/src/GiftLibrary';
 import CompanionConnections from './components/CompanionConnections';
 import RelayRegistry from './components/RelayRegistry';
 import WebsiteAccount from './components/WebsiteAccount';
 import { websiteAuth } from './lib/website-auth';
+import { relay } from './lib/relay-client';
 import '../companion/src/index.css';
 
 type Client = NonNullable<typeof websiteAuth>;
@@ -131,6 +133,13 @@ function AccountDrafts({ client, user, draft, validateDraft, loadDraft }: Accoun
 
 function AccountWorkspace({ client }: { client: Client }) {
   const [session, setSession] = useState<Session | null>();
+  const token = session?.access_token;
+  const loadGiftCatalog = useCallback(async (region: string, signal: AbortSignal) => {
+    if (!token || !relayUrl) throw new Error('Sign in to browse TikTok gifts.');
+    const catalog = await relay<TikTokGiftCatalog>({ token, relayUrl }, { action: 'gift-catalog', region }, signal);
+    if (catalog?.region !== region || !Array.isArray(catalog.gifts)) throw new Error('The regional gift catalog could not be loaded.');
+    return catalog;
+  }, [token]);
   useEffect(() => {
     const { data: { subscription } } = client.auth.onAuthStateChange((_event, current) => setSession(current));
     return () => subscription.unsubscribe();
@@ -138,6 +147,7 @@ function AccountWorkspace({ client }: { client: Client }) {
 
   if (session === undefined) return <p role="status" className="p-8">Opening your Companion workspace…</p>;
   return <App key={session?.user.id ?? 'guest'} accountId={session?.user.id} accountControl={<WebsiteAccount />}
+    loadGiftCatalog={token && relayUrl ? loadGiftCatalog : undefined}
     connectionsPanel={websiteLinkEnabled || relayUrl ? (session ? <>
       {websiteLinkEnabled && <CompanionConnections client={client} userId={session.user.id} />}
       {relayUrl && <RelayRegistry token={session.access_token} relayUrl={relayUrl} />}

@@ -2,6 +2,7 @@
 import TargetPanel from './TargetPanel';
 import DriftPanel from './DriftPanel';
 import RecoveryPanel from './RecoveryPanel';
+import { GiftLibrary, GiftRegionSelect, type GiftCatalogLoader } from './GiftLibrary';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, ReactNode } from 'react';
 import {
@@ -44,6 +45,7 @@ type AppProps = {
   accountId?: string;
   accountControl?: ReactNode;
   connectionsPanel?: ReactNode;
+  loadGiftCatalog?: GiftCatalogLoader;
   renderAccountDrafts?: (props: AccountDraftPanelProps) => ReactNode;
 };
 type Page = 'overview' | 'rules' | 'kits' | 'catalog' | 'connections' | 'recovery' | 'settings';
@@ -257,7 +259,7 @@ function ActionEditor({ value, onChange, kits, allowKit = true }: { value: Actio
   </div>;
 }
 
-function App({ accountId, accountControl, connectionsPanel, renderAccountDrafts }: AppProps) {
+function App({ accountId, accountControl, connectionsPanel, loadGiftCatalog, renderAccountDrafts }: AppProps) {
   const storageKey = accountId ? `${STORAGE_KEY}.account.${accountId}` : STORAGE_KEY;
   const [config, setConfig] = useState(() => loadConfig(storageKey));
   const [page, setPage] = useState<Page>(() => !standalonePreview && window.location.hash === '#connections' ? 'connections' : 'overview');
@@ -527,6 +529,10 @@ function App({ accountId, accountControl, connectionsPanel, renderAccountDrafts 
               update({ rules: [...config.rules, { id, giftName: 'New gift', giftId: '', enabled: true, action: defaultAction() }] });
               setRuleOpen(id);
             }}><Plus size={16}/> Add rule</button>}/>
+          {loadGiftCatalog && <div className="mb-4 max-w-sm">
+            <GiftRegionSelect value={config.preferredRegion} onChange={preferredRegion => update({ preferredRegion })} />
+            <p className="mt-2 text-xs text-slate-400">Gift availability can vary by TikTok account or LIVE room.</p>
+          </div>}
           <div className="space-y-3">
             {config.rules.length === 0 && <Card>No reward rules configured.</Card>}
             {config.rules.map(rule => <Card key={rule.id} className="!p-0 overflow-hidden">
@@ -565,6 +571,10 @@ function App({ accountId, accountControl, connectionsPanel, renderAccountDrafts 
                       onChange={event => updateRule(rule.id, { giftId: event.target.value })} placeholder="Required for hosted gifts"/></label>
                   </>}
                 </div>
+                {ruleTrigger(rule) === 'gift' && loadGiftCatalog && <div className="mb-5">
+                  <GiftLibrary region={config.preferredRegion} load={loadGiftCatalog} selectedId={rule.giftId}
+                    onChoose={gift => updateRule(rule.id, { giftId: gift.id, giftName: gift.name })} />
+                </div>}
                 <ActionEditor value={rule.action} onChange={action => updateRule(rule.id, { action })} kits={config.kits}/>
                 <div className="mt-5 flex justify-end"><button className="btn btn-ghost" onClick={() => setRuleOpen(null)}><Check size={15}/> Done editing</button></div>
               </div>}
@@ -725,7 +735,7 @@ function App({ accountId, accountControl, connectionsPanel, renderAccountDrafts 
               setPreviews([]);
             },
           })}</Card>}
-          <div className="grid gap-6 xl:grid-cols-2"><Card><h2 className="mb-5 font-semibold text-white">Workspace preferences</h2><div className="space-y-4"><div><Label>Server nickname</Label><input className="field" maxLength={100} value={config.serverName} onChange={e => update({ serverName: e.target.value })}/></div>{localControlsEnabled && <div><Label>Player targeting</Label><p className="text-sm text-slate-300">The authoritative Specimen Implant ID is now managed under <strong>Connections → Engine Player Target</strong>. This browser-only workspace field is not used to target live ARK rewards.</p></div>}<div><Label>Preferred gift region</Label><select className="field" value={config.preferredRegion} onChange={e => update({ preferredRegion: e.target.value })}><option value="US">United States</option><option value="GB">United Kingdom</option><option value="CA">Canada</option><option value="Other">Other / undecided</option></select></div></div></Card><Card><h2 className="mb-2 font-semibold text-white">Configuration backup</h2><p className="mb-5 text-sm text-slate-400">Rules and kits live in this browser's local storage. Export JSON before clearing browser data or switching devices.</p><div className="flex flex-wrap gap-3"><button className="btn btn-primary" onClick={exportConfig}><Download size={16}/> Export JSON</button><button className="btn btn-ghost" onClick={() => fileRef.current?.click()}><Upload size={16}/> Import JSON</button><input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={importConfig}/></div><div className="mt-6 border-t border-slate-700 pt-5"><h3 className="mb-2 text-sm font-medium text-slate-200">Restore starter examples</h3><p className="mb-3 text-xs text-slate-500">Resets local kits and rules. Export first if you want to keep your work.</p><button className="btn btn-danger" onClick={() => { if (window.confirm('Replace all local settings with starter examples?')) { setSyncPreview(null); setCompareResult(null); setConfig(initial); setPreviews([]); setNotice('Starter configuration restored.'); } }}><RotateCcw size={16}/> Reset local data</button></div></Card></div>
+          <div className="grid gap-6 xl:grid-cols-2"><Card><h2 className="mb-5 font-semibold text-white">Workspace preferences</h2><div className="space-y-4"><div><Label>Server nickname</Label><input className="field" maxLength={100} value={config.serverName} onChange={e => update({ serverName: e.target.value })}/></div>{localControlsEnabled && <div><Label>Player targeting</Label><p className="text-sm text-slate-300">The authoritative Specimen Implant ID is now managed under <strong>Connections → Engine Player Target</strong>. This browser-only workspace field is not used to target live ARK rewards.</p></div>}<GiftRegionSelect value={config.preferredRegion} onChange={preferredRegion => update({ preferredRegion })} /></div></Card><Card><h2 className="mb-2 font-semibold text-white">Configuration backup</h2><p className="mb-5 text-sm text-slate-400">Rules and kits live in this browser's local storage. Export JSON before clearing browser data or switching devices.</p><div className="flex flex-wrap gap-3"><button className="btn btn-primary" onClick={exportConfig}><Download size={16}/> Export JSON</button><button className="btn btn-ghost" onClick={() => fileRef.current?.click()}><Upload size={16}/> Import JSON</button><input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={importConfig}/></div><div className="mt-6 border-t border-slate-700 pt-5"><h3 className="mb-2 text-sm font-medium text-slate-200">Restore starter examples</h3><p className="mb-3 text-xs text-slate-500">Resets local kits and rules. Export first if you want to keep your work.</p><button className="btn btn-danger" onClick={() => { if (window.confirm('Replace all local settings with starter examples?')) { setSyncPreview(null); setCompareResult(null); setConfig(initial); setPreviews([]); setNotice('Starter configuration restored.'); } }}><RotateCcw size={16}/> Reset local data</button></div></Card></div>
         </>}
       </main>
       <footer className="border-t border-[#203249] px-5 py-5 text-center text-xs text-slate-400 md:px-8">

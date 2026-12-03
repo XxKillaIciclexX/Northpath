@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { isUuid } from './config.mjs';
 import { defaultDinosaurLevel, defaultItemQuantity, hostedEffectReward, maxDinosaurLevel, maxItemQuantity, rewardsById } from './reward-catalog.mjs';
 import { buildPlayerEffectCommand } from './player-effects.mjs';
+import { createGiftCatalog, isGiftRegion } from './tiktok-gifts.mjs';
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -104,7 +105,7 @@ function rewardCommands(reward, playerId, quantities, levels) {
   throw Error('Unsupported hosted reward.');
 }
 
-export function createRelay({ config, store, connect }) {
+export function createRelay({ config, store, connect, getGiftCatalog = createGiftCatalog({ apiKey: config.giftCatalogKey }) }) {
   async function rpc(name, params, previousParams) {
     const result = await store.rpc(name, params, previousParams);
     if (result?.error) throw new HttpError(result.status, result.error);
@@ -289,6 +290,12 @@ export function createRelay({ config, store, connect }) {
       const input = await readBody(request, 128 * 1024);
       let result;
       switch (input.action) {
+        case 'gift-catalog': {
+          requireInput(isGiftRegion(input.region), 'Choose a supported TikTok region.');
+          try { result = await getGiftCatalog(input.region); }
+          catch { throw new HttpError(503, 'This TikTok gift catalog is temporarily unavailable.'); }
+          break;
+        }
         case 'dashboard': {
           const search = typeof input.search === 'string' ? input.search.trim().slice(0, 60) : '';
           result = { ...await rpc('dashboard', { p_actor: actor, p_search: search }), canRegister: actor === config.ownerId };

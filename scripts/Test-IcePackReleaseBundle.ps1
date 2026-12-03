@@ -26,7 +26,8 @@ try {
   [void]$allowed.Add('icepack-bundle.json')
   foreach($f in @($manifest.files)){
     $name=[string]$f.path
-    if($name -notmatch '^(companion/(src|agent-bridge|public)/|companion/(package|vite|index|tsconfig|tailwind|postcss)|scripts/)' -or $name -match '(^|/)(\.env|node_modules|backups|settings|secrets)(/|$)'){throw "Disallowed manifest path: $name"}
+    $sharedSource=$name -in @('relay/player-effects.mjs','relay/player-effects.d.mts','relay/tiktok-gift-regions.json')
+    if((!$sharedSource -and $name -notmatch '^(companion/(src|agent-bridge|public)/|companion/(package|vite|index|tsconfig|tailwind|postcss)|scripts/)') -or $name -match '(^|/)(\.env|node_modules|backups|settings|secrets)(/|$)'){throw "Disallowed manifest path: $name"}
     if(-not $allowed.Add($name)){throw "Duplicate manifest path: $name"}
     if(-not $byName.ContainsKey($name)){throw "Missing ZIP file: $name"}
     $item=$byName[$name]

@@ -42,5 +42,6 @@ export function readConfig(env) {
     origin: httpOrigin(env.ICEPACK_RELAY_SITE_ORIGIN, true),
     supabaseOrigin: httpOrigin(env.SUPABASE_URL, true),
     supabaseKey: env.SUPABASE_SERVICE_ROLE_KEY,
+    giftCatalogKey: env.EULER_STREAM_API_KEY?.trim(),
   };
 }

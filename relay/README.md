@@ -188,6 +188,12 @@ Hosted wild delivery uses all 537 verified rows in the reviewed creature catalog
 
 Before applying the stream rewards migration, `node scripts/Export-IcePackHostedCreatureCatalog.mjs --check` verifies the relay catalog and the SQL reward IDs against the dashboard catalog.
 
+### Find the TikTok gift ID for a region
+
+Deploy the relay and website from the same `development` commit. Sign in to Northpath, open **Companion → Reward rules**, and set **TikTok gift region** to the country you stream from. Edit a Gift rule and click **Browse gift library**. Search by name or ID, then select a gift to fill both fields. Click **Done editing** followed by **Settings → Save to account** to use the rule in Hosted Live Rewards or Simulator Tests.
+
+The relay reads Euler Stream’s regional catalog and caches it per country. Availability can vary by TikTok account and room. For an account-specific gift, enter its ID manually. The region preference stays in your browser workspace. Saved rules keep the gift IDs you selected. Euler Stream only supplies the catalog for this feature, and the TikFinity live listener still handles incoming events. The relay can use an optional `EULER_STREAM_API_KEY` server variable for higher quota.
+
 ### Test your saved rules with TikFinity's Event Simulator
 
 1. Apply [the saved rule recipe migration](../supabase/migrations/20261201000100_add_saved_rule_tests.sql) if it is pending, then [the simulator migration](../supabase/migrations/20261201000200_add_tikfinity_simulator_delivery.sql). Deploy the matching relay and rebuild the Windows Streamer installer. The website is used to save your account draft and manage access.
