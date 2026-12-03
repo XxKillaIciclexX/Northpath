@@ -34,6 +34,7 @@ const likeThresholdsMigration = new URL('../supabase/migrations/20261130000200_a
 const savedRuleTestsMigration = new URL('../supabase/migrations/20261201000100_add_saved_rule_tests.sql', import.meta.url);
 const simulatorDeliveryMigration = new URL('../supabase/migrations/20261201000200_add_tikfinity_simulator_delivery.sql', import.meta.url);
 const effectAnnouncementsMigration = new URL('../supabase/migrations/20261203000200_add_effect_announcements.sql', import.meta.url);
+const viewerAnnouncementsMigration = new URL('../supabase/migrations/20261203000300_add_viewer_announcement_templates.sql', import.meta.url);
 const site = 'https://northpath.test';
 const fixtureKey = 'fixture-service-role';
 const env = {
@@ -164,6 +165,7 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   await db.exec(await readFile(savedRuleTestsMigration, 'utf8'));
   await db.exec(await readFile(simulatorDeliveryMigration, 'utf8'));
   await db.exec(await readFile(effectAnnouncementsMigration, 'utf8'));
+  await db.exec(await readFile(viewerAnnouncementsMigration, 'utf8'));
   const supported = await db.query("select public.icepack_effective_rewards('all_supported', array[]::text[]) as ids");
   assert.deepEqual(supported.rows[0].ids, rewardCatalog.map(entry => entry.id));
   const reviewed = JSON.parse(await readFile(new URL('../companion/src/reviewed-catalog.json', import.meta.url), 'utf8'));
@@ -281,9 +283,9 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
 
   pauseConnection = undefined;
   await db.exec("update public.icepack_relay_deliveries set created_at = clock_timestamp() - interval '16 seconds'");
-  async function desktop(token, path = '/v1/desktop-test') {
+  async function desktop(token, path = '/v1/desktop-test', input = {}) {
     return fetch('http://127.0.0.1:' + port + path, {
-      method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: '{}',
+      method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(input),
       signal: AbortSignal.timeout(5000),
     });
   }
@@ -447,7 +449,7 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   });
   const eligibleIds = await db.query('select public.get_companion_relay_test_target($1) as status', [pairingSecret]);
   assert.deepEqual(eligibleIds.rows[0].status.targets[0].hostedGiftIds, ['8811','8812']);
-  const sendSaved = secret => desktop(secret, '/v1/live-reward');
+  const sendSaved = (secret, viewer) => desktop(secret, '/v1/live-reward', { viewer });
   const giftGrant = randomBytes(32).toString('hex');
   assert.equal(await authorizeSaved(giftGrant, '5655', 'rose has no mapping'), 'ignored');
   assert.equal(await authorizeSaved(giftGrant, '8811', 'assigned Dodo'), 'ready');
@@ -880,7 +882,10 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   draft.rules.push({ giftId: '5655', giftName: 'Rose', enabled: true, action: { ...stone, quantity: 12 } });
   const message = "You're frozen, brave survivor!";
   draft.rules.push({ giftId: '8843', giftName: 'Freeze', enabled: true, action: { ...freeze, announcement: message } },
-    { giftId: '8844', enabled: true, action: { ...freeze, announcement: 'Invalid\nmessage' } });
+    { giftId: '8844', enabled: true, action: { ...freeze, announcement: 'Invalid\nmessage' } },
+    { giftId: '8845', giftName: 'Rex', enabled: true, action: { ...dodo, catalogId: 'Rex', level: 50, announcement: '{viewer} {action}' } },
+    { giftId: '8846', giftName: 'Launch', enabled: true, action: { ...freeze, effectId: 'launch', effectValue: undefined, announcement: '{viewer} {action}' } },
+    { giftId: '8847', giftName: 'Stone', enabled: true, action: { ...stone, announcement: '{viewer} sent {reward}' } });
   const revisionForSimulator = await saveDraft();
   assert.equal((await api('streamer-token', 'dashboard')).body.savedRules, undefined);
   assert.equal((await deliver({ serverId, requestId: crypto.randomUUID(), ruleTrigger: '5655', ruleRevision: revisionForSimulator })).status, 400);
@@ -949,6 +954,45 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   assert.equal(liveResponse.status, 200);
   assert.deepEqual(await liveResponse.json(), effectReceipt);
   assert.deepEqual(commands.slice(before), [effectCommand, messageCommand]);
+
+  for (const [trigger, viewer, action, description] of [
+    ['8845', 'Dillon Wright', 'ScriptCommand IcePackSpawn,Rex,50,12345', 'Dillon Wright spawned a Rex'],
+    ['8846', 'Dillon Wright', 'ScriptCommand IcePackEffect,launch,0,12345', 'Dillon Wright launched the player'],
+    ['8847', 'Dillon Wright', /^GiveItemToPlayer 12345 .*PrimalItemResource_Stone/, 'Dillon Wright sent Stone'],
+  ]) {
+    const input = { ...simulatorRequest(trigger), viewer };
+    const message = 'ScriptCommand IcePackAnnounce,12345,' + description;
+    for (const lane of ['simulator', 'live']) {
+      await liftCooldown();
+      before = commands.length;
+      if (lane === 'live') assert.equal(await authorizeSaved(giftGrant, trigger, 'viewer template ' + trigger), 'ready');
+      const response = lane === 'simulator' ? await simulate(input) : await sendSaved(giftGrant, viewer);
+      assert.equal(response.status, 200);
+      const receipt = await response.json();
+      assert.equal(receipt.acknowledged, 1);
+      assert.equal(receipt.total, 1);
+      assert.ok(!JSON.stringify(receipt).includes(viewer));
+      const [rewardCommand, messageCommand] = commands.slice(before);
+      if (typeof action === 'string') assert.equal(rewardCommand, action);
+      else assert.match(rewardCommand, action);
+      assert.equal(messageCommand, message);
+      assert.equal(commands.length, before + 2);
+    }
+  }
+
+  await liftCooldown();
+  assert.equal(await authorizeSaved(giftGrant, '8845', 'level cap changed before announcement'), 'ready');
+  before = commands.length;
+  const rexSent = new Promise(resolve => {
+    pauseAfterCommand = () => new Promise(release => { releaseCommand = release; resolve(); });
+  });
+  const rexDelivery = sendSaved(giftGrant, 'Dillon Wright');
+  await Promise.race([rexSent, rexDelivery.then(() => assert.fail('The Rex spawn did not reach RCON.'))]);
+  try {
+    assert.equal((await setLevelCaps('all_supported', [], { 'wild-rex': 40 })).status, 200);
+  } finally { pauseAfterCommand = undefined; releaseCommand(); }
+  assert.equal((await (await rexDelivery).json()).state, 'acknowledged');
+  assert.deepEqual(commands.slice(before), ['ScriptCommand IcePackSpawn,Rex,50,12345']);
 
   await liftCooldown();
   assert.equal(await authorizeSaved(giftGrant, '8843', 'permission changed before announcement'), 'ready');

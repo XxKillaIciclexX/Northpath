@@ -142,8 +142,8 @@ const server=http.createServer(async(req,res)=>{
     const operations = await desktopOperations();
     if (req.url==='/hosted-rose-test') return json(200,await operations.consumeHostedTest(token));
     const input = await readJsonBody(req);
-    if (req.url==='/tikfinity-simulator-reward') return json(200,await operations.forwardSimulatorReward(token, input?.triggerId, input?.requestId));
-    return json(200,await operations.forwardLiveGift(token, input?.eventHash, input?.giftId));
+    if (req.url==='/tikfinity-simulator-reward') return json(200,await operations.forwardSimulatorReward(token, input?.triggerId, input?.requestId, input?.viewer));
+    return json(200,await operations.forwardLiveGift(token, input?.eventHash, input?.giftId, input?.viewer));
   }
   const operationsAction = !standalonePreview && managedToken && req.url?.startsWith('/operations/')
     ? req.url.slice('/operations/'.length) : null;

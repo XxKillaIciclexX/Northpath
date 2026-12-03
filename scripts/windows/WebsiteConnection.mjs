@@ -105,11 +105,11 @@ export async function prepareWebsiteConnection(root, fetcher = fetch) {
     return result;
   }
 
-  async function sendSimulatorReward(target, revision, triggerId, requestId) {
+  async function sendSimulatorReward(target, revision, triggerId, requestId, viewer) {
     try {
       const response = await fetcher(new URL('/v1/simulator-reward', relayUrl), {
         method: 'POST', headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ serverId: target.serverId, survivorId: target.survivorId, revision, triggerId, requestId }),
+        body: JSON.stringify({ serverId: target.serverId, survivorId: target.survivorId, revision, triggerId, requestId, viewer }),
         signal: AbortSignal.timeout(28000), redirect: 'error',
       });
       const result = await response.json();
@@ -135,12 +135,12 @@ export async function prepareWebsiteConnection(root, fetcher = fetch) {
     }, AbortSignal.timeout(5000));
   }
 
-  async function sendHostedReward(token, live = false) {
+  async function sendHostedReward(token, live = false, viewer) {
     const label = live ? 'Hosted reward' : 'Hosted Rose test';
     try {
       const response = await fetcher(new URL(live ? '/v1/live-reward' : '/v1/desktop-test', relayUrl), {
         method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-        body: '{}', signal: AbortSignal.timeout(28000), redirect: 'error',
+        body: JSON.stringify(live ? { viewer } : {}), signal: AbortSignal.timeout(28000), redirect: 'error',
       });
       if ([401, 403].includes(response.status)) return { state: live ? 'stopped' : 'blocked', message: label + ' blocked. Check your pairing, server approval, and reward policy.' };
       if (response.status === 409) return { state: 'blocked', message: label + ' already submitted or cancelled.' };
@@ -232,6 +232,6 @@ export async function prepareWebsiteConnection(root, fetcher = fetch) {
     pairingCode, start, readDraft, readSyncDraft, reportSync, hostedTestTarget, armHostedTest, authorizeLiveGift,
     readSimulatorRules, sendSimulatorReward,
     sendHostedTest: token => sendHostedReward(token),
-    sendLiveGift: token => sendHostedReward(token, true),
+    sendLiveGift: (token, viewer) => sendHostedReward(token, true, viewer),
   };
 }

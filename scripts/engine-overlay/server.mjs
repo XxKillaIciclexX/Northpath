@@ -73,6 +73,16 @@ function seenEvent(keys, cache = seen) {
   return duplicate;
 }
 
+function tikFinityViewer(data) {
+  const user = data?.user;
+  const candidates = [user?.nickname, data?.nickname, user?.displayName, data?.displayName,
+    user?.uniqueId, data?.uniqueId, user?.username, data?.username];
+  return candidates
+    .filter(value => typeof value === 'string')
+    .map(value => value.trim().slice(0, 80))
+    .find(value => /[A-Za-z0-9]/.test(value.normalize('NFKD')));
+}
+
 function acceptTikFinityGift(data) {
   const gift = normalize(data, catalog);
   if (!/^\d{1,20}$/.test(gift.id) || typeof gift.name !== 'string' || !gift.name.trim() || gift.name.length > 120) {
@@ -104,7 +114,7 @@ function acceptTikFinityGift(data) {
   if (hostedLiveToken) {
     if (hostedGiftIds.has(gift.id)) {
       tikfinityFeed.lastGift = `Gift ${gift.id} matched a hosted rule.`;
-      void forwardHostedGift(gift.id, keys[0]);
+      void forwardHostedGift(gift.id, keys[0], tikFinityViewer(data));
     } else {
       tikfinityFeed.lastGift = `Gift ${gift.id} has no enabled hosted rule.`;
     }
@@ -146,7 +156,7 @@ function acceptTikFinityStreamEvent(event, data) {
     // Coalesce milestones from the same batch under the server's delivery cooldown.
     if (!reached) return;
   }
-  void forwardHostedGift(triggerId, keys[0]);
+  void forwardHostedGift(triggerId, keys[0], tikFinityViewer(data));
 }
 
 function advanceLikeThreshold(likes, count) {
@@ -261,7 +271,7 @@ function setHostedGiftIds(mapped) {
   hostedGiftIds = mapped;
 }
 
-async function forwardHostedGift(giftId, eventKey) {
+async function forwardHostedGift(giftId, eventKey, viewer) {
   if (hostedLiveBusy) {
     log('Event skipped while the previous hosted reward is in progress.');
     return;
@@ -272,7 +282,7 @@ async function forwardHostedGift(giftId, eventKey) {
   try {
     const response = await fetch('http://127.0.0.1:3212/hosted-live-gift', {
       method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ giftId, eventHash: createHash('sha256').update(eventKey).digest('hex') }),
+      body: JSON.stringify({ giftId, viewer, eventHash: createHash('sha256').update(eventKey).digest('hex') }),
       signal: AbortSignal.timeout(35000), redirect: 'error',
     });
     const result = response.ok ? await response.json() : null;
@@ -351,7 +361,7 @@ function triggerSimulatorAction(actionId, context) {
     try {
       const response = await fetch('http://127.0.0.1:3212/tikfinity-simulator-reward', {
         method: 'POST', headers: { Authorization: 'Bearer ' + session.token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ triggerId: rule.triggerId, requestId: randomUUID() }), signal: AbortSignal.timeout(35000), redirect: 'error',
+        body: JSON.stringify({ triggerId: rule.triggerId, requestId: randomUUID(), viewer: tikFinityViewer(context) }), signal: AbortSignal.timeout(35000), redirect: 'error',
       });
       const result = response.ok ? await response.json() : null;
       if (['sent','blocked','stopped','unconfirmed'].includes(result?.state) && typeof result.message === 'string') {

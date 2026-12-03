@@ -13,9 +13,31 @@ export const playerEffects = Object.freeze([
 
 export const maxEffectAnnouncementLength = 200;
 const unsupportedAnnouncementCharacters = /[^A-Za-z0-9 .,!?():_'-]/;
+const announcementPlaceholder = /\{(viewer|reward|action)\}/g;
 
 export function validEffectAnnouncement(value) {
   return typeof value === 'string' && value.length <= maxEffectAnnouncementLength && !unsupportedAnnouncementCharacters.test(value);
+}
+
+export function validEffectAnnouncementTemplate(value) {
+  return typeof value === 'string' && value.length <= maxEffectAnnouncementLength &&
+    validEffectAnnouncement(value.replace(announcementPlaceholder, ''));
+}
+
+function announcementValue(value, maxLength) {
+  return typeof value === 'string' ? value.slice(0, maxLength).normalize('NFKD')
+    .replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9 .,!?():_'-]+/g, ' ').replace(/ +/g, ' ').trim() : '';
+}
+
+export function renderEffectAnnouncement(template, { viewer, reward, action }, fallbackViewer) {
+  if (!validEffectAnnouncementTemplate(template)) return '';
+  const safeViewer = announcementValue(viewer, 80);
+  const values = {
+    viewer: /[A-Za-z0-9]/.test(safeViewer) ? safeViewer : fallbackViewer,
+    reward: announcementValue(reward, maxEffectAnnouncementLength),
+    action: announcementValue(action, maxEffectAnnouncementLength),
+  };
+  return template.replace(announcementPlaceholder, (_, key) => values[key]).slice(0, maxEffectAnnouncementLength).trim();
 }
 
 function commandValue(effect, suppliedValue) {

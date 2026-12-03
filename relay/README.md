@@ -204,12 +204,12 @@ The relay reads Euler Stream’s regional catalog and caches it per country. Ava
 
 ### Test private survivor announcements
 
-1. Wire and verify the targeted notification in the current DevKit project. Cook and install the updated mod on the test server. [Private announcement Blueprint setup](../mod-devkit/player-effects.md#6-show-a-private-announcement-to-the-linked-survivor)
-2. Apply [the effect announcements migration](../supabase/migrations/20261203000200_add_effect_announcements.sql) in Supabase. Redeploy the relay in Railway and publish the website from `development` in Bolt. The existing Windows Companion works with these changes.
-3. In **Companion → Reward rules**, edit a mapped **Player effect** and enter a **Survivor announcement (optional)**. Use up to 200 characters with letters A–Z, digits, spaces, and standard punctuation. Select **Done editing**, then **Settings → Save to account**.
-4. Restart **Simulator Tests** to load the new draft and simulate the mapped event with a second survivor present. Confirm the effect and message reach the linked survivor and the second survivor sees no message. Clear the field, save, and repeat to check delivery with the announcement off.
+1. Wire the targeted notification in the current DevKit project. Cook and install the updated mod on the test server. [Private announcement Blueprint setup](../mod-devkit/player-effects.md#6-show-a-private-announcement-to-the-linked-survivor)
+2. Apply [the effect announcements migration](../supabase/migrations/20261203000200_add_effect_announcements.sql) if it is pending, then apply [the viewer templates migration](../supabase/migrations/20261203000300_add_viewer_announcement_templates.sql). Redeploy the relay in Railway, publish the website in Bolt, and install a Windows Companion build that includes viewer-name forwarding.
+3. In **Companion → Reward rules**, edit a mapped dinosaur, item, or player effect. Enter `{viewer} {action}` in **Survivor announcement (optional)**. Select **Done editing**, then **Settings → Save to account**. Use `{reward}` to insert the reward's name in your own wording. Plain text messages still work.
+4. Restart **Simulator Tests** to load the saved draft and simulate the mapped event with a second survivor present. Confirm that the linked survivor receives the reward and sees the message, such as “Dillon Wright spawned a Rex” or “Dillon Wright launched the player.” Verify the message appears only on the linked survivor’s HUD. Clear the field, save, and repeat to check that the reward still arrives without a message.
 
-The same announcement follows the effect in Hosted Live Rewards. The relay rechecks the saved rule and linked survivor before sending the message. The owner’s delivery history counts the effect as one reward.
+The same template works in Hosted Live Rewards. It uses the TikFinity display name when available or the username when available as a fallback. If TikFinity sends neither, the message uses “A viewer” for live events or “Test viewer” in the simulator. For a Likes rule, the name belongs to the viewer whose like batch crossed the threshold. Names use characters supported by the ARK command. The owner’s history records the reward once.
 
 ### Check the direct TikFinity feed
 

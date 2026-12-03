@@ -83,7 +83,7 @@ function AccountDrafts({ client, user, draft, validateDraft, loadDraft }: Accoun
           setStatus({ message: 'There is no draft saved to this account yet.' });
           return;
         }
-        if (!validateDraft(saved.draft)) throw new Error('The saved draft could not be opened. Your browser draft is still available.');
+        if (!validateDraft(saved.draft, false)) throw new Error('The saved draft could not be opened. Your browser draft is still available.');
         if (!window.confirm('Replace the Gift Rules and Kits in this browser workspace with your saved account draft?')) return;
         loadDraft(accountCopy(saved.draft));
         setStatus({ message: 'Loaded the account draft into this browser.' });

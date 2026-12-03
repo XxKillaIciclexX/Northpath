@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildEffectAnnouncementCommand, buildPlayerEffectCommand, playerEffects, validEffectAnnouncement } from '../relay/player-effects.mjs';
+import { buildEffectAnnouncementCommand, buildPlayerEffectCommand, playerEffects, renderEffectAnnouncement, validEffectAnnouncement, validEffectAnnouncementTemplate } from '../relay/player-effects.mjs';
 
 const command = (effectId, value, playerId = '12345') => buildPlayerEffectCommand({ effectId, value, playerId });
 
@@ -42,4 +42,22 @@ test('optional announcement text generates only a survivor-targeted message comm
   for (const message of [undefined, '', '  ', 'a\r\nb', 'a|b', 'a;b', '"quoted"', 'a'.repeat(201)]) {
     assert.throws(() => buildEffectAnnouncementCommand({ message, playerId: '12345' }), /Invalid effect announcement/);
   }
+});
+
+test('announcement templates render viewer and verified reward text once within command limits', () => {
+  const reward = 'Rex';
+  const action = 'spawned a Rex';
+  assert.equal(renderEffectAnnouncement('{viewer} {action}', { viewer: 'Dillon Wright', reward, action }, 'A viewer'),
+    'Dillon Wright spawned a Rex');
+  assert.equal(renderEffectAnnouncement('{viewer} sent {reward}', { viewer: 'Éloïse', reward, action }, 'A viewer'), 'Eloise sent Rex');
+  assert.equal(renderEffectAnnouncement('{viewer} {action}', { viewer: '✨', reward, action }, 'Test viewer'), 'Test viewer spawned a Rex');
+  assert.equal(renderEffectAnnouncement('{viewer} {action}', { viewer: 'Dillon\r\n|{reward}; Wright', reward, action }, 'A viewer'),
+    'Dillon reward Wright spawned a Rex');
+  assert.ok(validEffectAnnouncementTemplate('{viewer} {action}'));
+  for (const template of ['{{viewer}}', '{unknown}', 'Hi; {viewer}', 'a'.repeat(193) + '{viewer}']) {
+    assert.equal(validEffectAnnouncementTemplate(template), false);
+  }
+  const long = renderEffectAnnouncement('Prefix '.repeat(27) + '{viewer}', { viewer: 'A'.repeat(80), reward, action }, 'A viewer');
+  assert.equal(long.length, 200);
+  assert.ok(validEffectAnnouncement(long));
 });

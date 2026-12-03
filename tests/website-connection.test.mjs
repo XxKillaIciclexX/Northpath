@@ -145,8 +145,8 @@ test('simulator tests use the approved survivor and saved draft revision for map
   });
   assert.deepEqual(await run('start-tikfinity-simulator', { serverId, survivorId, confirmation: 'START TIKFINITY SIMULATOR' }), { enabled: true });
   assert.equal((await run.forwardSimulatorReward(token, 'event:like:25', requestId)).state, 'blocked');
-  assert.equal((await run.forwardSimulatorReward(token, 'event:like:50', requestId)).state, 'sent');
-  assert.deepEqual(posts, [{ serverId, survivorId, revision, triggerId: 'event:like:50', requestId }]);
+  assert.equal((await run.forwardSimulatorReward(token, 'event:like:50', requestId, 'Dillon Wright')).state, 'sent');
+  assert.deepEqual(posts, [{ serverId, survivorId, revision, triggerId: 'event:like:50', requestId, viewer: 'Dillon Wright' }]);
   await run('stop-tikfinity-simulator', {});
   assert.equal((await run.forwardSimulatorReward(token, 'event:like:50', requestId)).state, 'stopped');
 });

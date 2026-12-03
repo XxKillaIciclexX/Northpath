@@ -57,3 +57,29 @@ export function hostedEffectReward(id) {
   try { return { effectId, value, ...describePlayerEffect(effectId, value) }; }
   catch { return undefined; }
 }
+
+const effectActions = {
+  launch: 'launched the player',
+  'force-poop': 'made the player poop',
+  damage: 'damaged the player',
+  heal: 'healed the player',
+  freeze: 'froze the player',
+  kill: 'killed the player',
+  'force-sleep': 'put the player to sleep',
+  'live-ping': "pinged where the player was looking",
+  'random-buff': 'gave the player a random buff',
+  'clear-inventory': "cleared the player's inventory",
+};
+
+export function hostedRewardAnnouncement(rewardId) {
+  const effect = hostedEffectReward(rewardId);
+  if (effect) return { reward: effect.label, action: effectActions[effect.effectId] };
+
+  const entry = rewardsById.get(rewardId);
+  if (entry?.creatureName) {
+    const creature = entry.tamed ? 'tamed ' + entry.creatureName : entry.creatureName;
+    const article = /^[aeiou]/i.test(creature) ? 'an' : 'a';
+    return { reward: entry.creatureName, action: `spawned ${article} ${creature}` };
+  }
+  if (entry?.item) return { reward: entry.item.name, action: 'sent ' + entry.item.name };
+}

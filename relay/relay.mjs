@@ -1,8 +1,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { isUuid } from './config.mjs';
-import { defaultDinosaurLevel, defaultItemQuantity, hostedEffectReward, maxDinosaurLevel, maxItemQuantity, rewardsById } from './reward-catalog.mjs';
-import { buildEffectAnnouncementCommand, buildPlayerEffectCommand } from './player-effects.mjs';
+import { defaultDinosaurLevel, defaultItemQuantity, hostedEffectReward, hostedRewardAnnouncement, maxDinosaurLevel, maxItemQuantity, rewardsById } from './reward-catalog.mjs';
+import { buildEffectAnnouncementCommand, buildPlayerEffectCommand, renderEffectAnnouncement } from './player-effects.mjs';
 import { createGiftCatalog, isGiftRegion } from './tiktok-gifts.mjs';
 
 class HttpError extends Error {
@@ -142,7 +142,7 @@ export function createRelay({ config, store, connect, getGiftCatalog = createGif
     return rpc('manage', { p_actor: actor, p_server: server, p_action: action, p_streamer: streamer, p_value: value });
   }
 
-  async function simulate(authorize, rewardId) {
+  async function simulate(authorize, rewardId, viewer, fallbackViewer = 'A viewer') {
     const { envelope, actor, server, request, rewardId: savedReward, kitRewardIds, kitName,
       itemQuantities = {}, dinosaurLevels = {} } = await authorize('reserve');
     rewardId ??= savedReward;
@@ -169,12 +169,16 @@ export function createRelay({ config, store, connect, getGiftCatalog = createGif
       } catch {
         // A dropped RCON reply can follow a successful send. Treat it as unknown.
       }
-      if (state === 'acknowledged' && approved.announceEffect === true && hostedEffectReward(rewardId)) {
-        try {
-          const { announcement } = await authorize('announce', request);
-          if (announcement) await connection.send(buildEffectAnnouncementCommand({ playerId, message: announcement }));
-        } catch {
-          // The effect already went out. Never retry the message or change its reward receipt.
+      if (state === 'acknowledged' && approved.announceEffect === true) {
+        const description = hostedRewardAnnouncement(rewardId);
+        if (description) {
+          try {
+            const { announcement } = await authorize('announce', request);
+            const message = renderEffectAnnouncement(announcement, { ...description, viewer }, fallbackViewer);
+            if (message) await connection.send(buildEffectAnnouncementCommand({ playerId, message }));
+          } catch {
+            // The reward has been sent. Preserve its receipt if the message fails.
+          }
         }
       }
       return rewardId
@@ -235,7 +239,7 @@ export function createRelay({ config, store, connect, getGiftCatalog = createGif
     }));
   }
 
-  function simulateDesktop(req, route) {
+  function simulateDesktop(req, route, input) {
     const secret = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization ?? '')?.[1];
     if (req.headers.origin || !secret) {
       throw new HttpError(401, 'Arm a hosted test in Windows Companion.');
@@ -245,7 +249,7 @@ export function createRelay({ config, store, connect, getGiftCatalog = createGif
     if (route === '/v1/live-reward') return simulate((phase, request) => {
       const gift = { ...params, p_phase: phase, p_request: request ?? null, p_supports_quantities: true };
       return rpc('hosted_gift_delivery', { ...gift, p_supports_levels: true }, gift);
-    });
+    }, undefined, input.viewer);
     if (route === '/v1/live-rose') return simulate(phase => rpc('paired_delivery', { ...params, p_phase: phase, p_source: 'live_rose' }));
     return simulate(phase => rpc('desktop_delivery', { ...params, p_phase: phase }));
   }
@@ -260,7 +264,7 @@ export function createRelay({ config, store, connect, getGiftCatalog = createGif
     requireInput(typeof input.triggerId === 'string' &&
       /^([1-9][0-9]{0,19}|event:(follow|super-fan|like:(25|50|100|150|250|350|500|1000)))$/.test(input.triggerId), 'Choose a saved rule.');
     return simulate(phase => rpc('simulator_delivery', { p_device_secret: secret, p_owner: config.ownerId,
-      p_server: server, p_request: request, p_phase: phase, p_trigger: input.triggerId, p_revision: revision, p_survivor: survivorId }));
+      p_server: server, p_request: request, p_phase: phase, p_trigger: input.triggerId, p_revision: revision, p_survivor: survivorId }), undefined, input.viewer, 'Test viewer');
   }
 
   return createServer({ requestTimeout: 15000, headersTimeout: 5000 }, async (request, response) => {
@@ -271,8 +275,7 @@ export function createRelay({ config, store, connect, getGiftCatalog = createGif
     try {
       if (request.method === 'GET' && request.url === '/health') return send(200, { ok: true });
       if (request.method === 'POST' && ['/v1/desktop-test', '/v1/live-rose', '/v1/live-reward'].includes(request.url)) {
-        await readBody(request);
-        return send(200, await simulateDesktop(request, request.url));
+        return send(200, await simulateDesktop(request, request.url, await readBody(request)));
       }
       if (request.method === 'POST' && request.url === '/v1/simulator-reward') {
         return send(200, await simulateTikFinity(request, await readBody(request)));

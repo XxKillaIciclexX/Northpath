@@ -215,15 +215,15 @@ export function createDesktopOperations({ kitDir, readWebsiteDraft, readEngineSt
     hostedTest = undefined;
     return connection.sendHostedTest(token);
   };
-  run.forwardSimulatorReward = async (token, triggerId, requestId) => {
+  run.forwardSimulatorReward = async (token, triggerId, requestId, viewer) => {
     const session = simulatorSession;
     if (!session || session.token !== token) return { state: 'stopped', message: 'Start simulator tests in Operations Center.' };
     if (!session.triggerIds.has(triggerId) || typeof requestId !== 'string' || !/^[0-9a-f-]{36}$/.test(requestId)) {
       return { state: 'blocked', message: 'The simulated event does not match a saved rule.' };
     }
-    return session.connection.sendSimulatorReward(session.target, session.revision, triggerId, requestId);
+    return session.connection.sendSimulatorReward(session.target, session.revision, triggerId, requestId, viewer);
   };
-  run.forwardLiveGift = async (sessionToken, eventHash, giftId) => {
+  run.forwardLiveGift = async (sessionToken, eventHash, giftId, viewer) => {
     const current = liveSession;
     if (!current || current.token !== sessionToken) return { state: 'stopped', message: 'Start hosted Live Rewards in Companion.' };
     if (typeof eventHash !== 'string' || !/^[a-f0-9]{64}$/.test(eventHash)) {
@@ -237,7 +237,7 @@ export function createDesktopOperations({ kitDir, readWebsiteDraft, readEngineSt
       liveSession = undefined;
       return { state: 'stopped', message: 'Hosted Live Rewards stopped because server approval or reward policy changed.' };
     }
-    const result = await current.connection.sendLiveGift(token);
+    const result = await current.connection.sendLiveGift(token, viewer);
     if (result.state === 'stopped' && current === liveSession) liveSession = undefined;
     return result;
   };

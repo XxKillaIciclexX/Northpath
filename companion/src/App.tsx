@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import rawCatalog from './catalog.json';
 import release from './icepack-release.json';
-import { describePlayerEffect, maxEffectAnnouncementLength, playerEffects, validEffectAnnouncement } from '../../relay/player-effects.mjs';
+import { describePlayerEffect, maxEffectAnnouncementLength, playerEffects, validEffectAnnouncementTemplate } from '../../relay/player-effects.mjs';
 
 const releaseLabel = `v${release.version.replace(/-alpha$/, ' Alpha')}`;
 const onNorthpathSite = /^\/companion(?:\/|$)/.test(window.location.pathname);
@@ -42,7 +42,7 @@ export type OverlayRule = {
 };
 export type AccountDraftPanelProps = {
   draft: AccountDraft;
-  validateDraft: (value: unknown) => value is AccountDraft;
+  validateDraft: (value: unknown, validateAnnouncementText?: boolean) => value is AccountDraft;
   loadDraft: (draft: AccountDraft) => void;
 };
 type AppProps = {
@@ -124,14 +124,15 @@ function validDraft(x: unknown, validateAnnouncementText = true): x is AccountDr
     const z = a as Record<string, unknown>;
     if (z.type === 'effect') {
       if (typeof z.effectId !== 'string' || typeof z.announcement !== 'string' || z.announcement.length > maxEffectAnnouncementLength ||
-          (validateAnnouncementText && !validEffectAnnouncement(z.announcement)) || (!allowKit && z.announcement !== '') ||
+          (validateAnnouncementText && !validEffectAnnouncementTemplate(z.announcement)) || (!allowKit && z.announcement !== '') ||
           (z.effectValue !== undefined && typeof z.effectValue !== 'number' && z.effectValue !== 'all')) return false;
       try { describePlayerEffect(z.effectId, z.effectValue); return true; }
       catch { return false; }
     }
     return (z.type === 'dinosaur' || z.type === 'item' || (allowKit && z.type === 'kit')) &&
       typeof z.catalogId === 'string' && typeof z.kitId === 'string' && typeof z.announcement === 'string' &&
-      z.catalogId.length < 150 && z.kitId.length < 150 && z.announcement.length <= 200 &&
+      z.catalogId.length < 150 && z.kitId.length < 150 && z.announcement.length <= maxEffectAnnouncementLength &&
+      (!validateAnnouncementText || !allowKit || localServicesEnabled || z.type === 'kit' || validEffectAnnouncementTemplate(z.announcement)) &&
       typeof z.quantity === 'number' && Number.isInteger(z.quantity) && z.quantity >= 1 && z.quantity <= 1000 &&
       typeof z.level === 'number' && Number.isInteger(z.level) && z.level >= 1 && z.level <= 150 &&
       typeof z.quality === 'number' && Number.isInteger(z.quality) && z.quality >= 0 && z.quality <= 100 &&
@@ -276,16 +277,6 @@ function ActionEditor({ value, onChange, kits, allowKit = true }: { value: Actio
           <input type="checkbox" checked={value.effectValue === 'all'} onChange={event => change({ effectValue: event.target.checked ? 'all' : parameter.min })}/> All eligible stacks
         </label>}
       </div>}
-      {allowKit && !localServicesEnabled && <label className="text-sm text-slate-300 sm:col-span-2 lg:col-span-3">
-        Survivor announcement (optional)
-        <input className="field mt-1" maxLength={maxEffectAnnouncementLength} value={value.announcement}
-          aria-invalid={!validEffectAnnouncement(value.announcement)}
-          onChange={event => change({ announcement: event.currentTarget.value })} placeholder="e.g. You've been frozen by the Ice Pack!" />
-        <span className="mt-1 block text-xs text-slate-400">Shown to the linked survivor on servers running the updated Ice Pack mod.</span>
-        {!validEffectAnnouncement(value.announcement) && <span role="alert" className="mt-1 block text-xs text-rose-300">
-          Use letters A–Z, numbers, spaces, or standard punctuation such as commas, periods, and apostrophes.
-        </span>}
-      </label>}
     </> : value.type === 'kit' ? <div className="sm:col-span-2"><Label>Kit</Label><select className="field" value={value.kitId} onChange={e => change({ kitId: e.target.value })}><option value="">Select a kit</option>{kits.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}</select></div> : <>
       <CatalogPicker key={value.type} kind={value.type === 'item' ? 'items' : 'dinosaurs'} value={value.catalogId} onChange={catalogId => change({ catalogId })}/>
       <div><Label>Quantity (1–1,000)</Label><input className="field" type="number" min="1" max="1000" value={value.quantity} onChange={e => change({ quantity: Math.max(1, Math.min(1000, Number(e.target.value) || 1)) })}/></div>
@@ -296,7 +287,20 @@ function ActionEditor({ value, onChange, kits, allowKit = true }: { value: Actio
           <p className="text-xs text-amber-200 sm:col-span-2">Hosted taming currently supports Dodo, Raptor, Rex, and Parasaur.</p>}
       </> : <div><Label>Item quality (0 = default)</Label><input className="field" type="number" min="0" max="100" value={value.quality} onChange={e => change({ quality: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })}/></div>}
     </>}
-    {value.type !== 'effect' && <div className="sm:col-span-2 lg:col-span-3"><Label>Announcement (optional)</Label><input className="field" maxLength={200} value={value.announcement} onChange={e => change({ announcement: e.target.value })} placeholder="e.g. The Ice Pack sent you a surprise!"/></div>}
+    {allowKit && !localServicesEnabled && value.type !== 'kit' ? <label className="text-sm text-slate-300 sm:col-span-2 lg:col-span-3">
+      Survivor announcement (optional)
+      <input className="field mt-1" maxLength={maxEffectAnnouncementLength} value={value.announcement}
+        aria-invalid={!validEffectAnnouncementTemplate(value.announcement)}
+        onChange={event => change({ announcement: event.currentTarget.value })} placeholder="{viewer} {action}" />
+      <span className="mt-1 block text-xs text-slate-400">
+        Only the linked survivor sees this message. Use <code>{'{viewer}'}</code> for the viewer’s name,
+        {' '}<code>{'{action}'}</code> for what happened, or <code>{'{reward}'}</code> for the reward name.
+        For example, <code>{'{viewer} {action}'}</code> can show “Dillon Wright spawned a Rex.”
+      </span>
+      {!validEffectAnnouncementTemplate(value.announcement) && <span role="alert" className="mt-1 block text-xs text-rose-300">
+        Use letters A–Z, numbers, spaces, standard punctuation, and the placeholders listed above.
+      </span>}
+    </label> : value.type !== 'effect' && <div className="sm:col-span-2 lg:col-span-3"><Label>Announcement (optional)</Label><input className="field" maxLength={maxEffectAnnouncementLength} value={value.announcement} onChange={e => change({ announcement: e.target.value })} placeholder="e.g. The Ice Pack sent you a surprise!"/></div>}
   </div>;
 }
 

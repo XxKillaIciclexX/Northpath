@@ -326,7 +326,7 @@ node .\scripts\Prepare-IcePackPlayerEffect.mjs --effect clear-inventory --value 
 
 ## 6. Show a private announcement to the linked survivor
 
-Add a case for `IcePackAnnounce` in the current `BP_IcePackCommandHandler`. The hosted relay uses this command after ARK acknowledges the mapped effect.
+Add a case for `IcePackAnnounce` in the current `BP_IcePackCommandHandler`. The hosted relay uses this command after ARK acknowledges a mapped reward. The relay fills any viewer or reward placeholders before sending the message.
 
 ```text
 cheat ScriptCommand IcePackAnnounce,12345,You're frozen, brave survivor!
