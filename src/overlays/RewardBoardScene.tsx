@@ -1,5 +1,5 @@
-import { useState, type CSSProperties } from 'react';
-import type { RewardBoard } from './model';
+import { useEffect, useState, type CSSProperties } from 'react';
+import type { RewardBoard, RewardBoardRotation } from './model';
 import type { RewardTile } from './reward-board-model';
 import './overlay-scene.css';
 import './reward-board.css';
@@ -12,11 +12,11 @@ function RewardArtwork({ tile }: { tile: RewardTile }) {
   </span>;
 }
 
-export default function RewardBoardScene({ board }: { board: RewardBoard }) {
+export default function RewardBoardScene({ board, slots = board.tiles.length }: { board: RewardBoard; slots?: number }) {
   if (!board.tiles.length) return null;
-  const columns = Math.min(board.columns, board.tiles.length);
+  const columns = Math.min(board.columns, slots);
   const grid = {
-    '--board-columns': columns, '--board-rows': Math.ceil(board.tiles.length / columns), '--board-scale': board.scale / 100,
+    '--board-columns': columns, '--board-rows': Math.ceil(slots / columns), '--board-scale': board.scale / 100,
   } as CSSProperties;
   return <div className="stream-overlay-stage reward-board-stage">
     <div className="stream-overlay-anchor" data-position={board.position}>
@@ -45,4 +45,19 @@ export default function RewardBoardScene({ board }: { board: RewardBoard }) {
       </ul>
     </div>
   </div>;
+}
+
+export function RotatingRewardBoard({ rotation }: { rotation: RewardBoardRotation }) {
+  const { pages, ...grid } = rotation;
+  const [currentPage, setCurrentPage] = useState(0);
+  const seconds = pages[currentPage].seconds;
+  const slots = Math.max(...pages.map(page => page.tiles.length));
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setCurrentPage((currentPage + 1) % pages.length), seconds * 1000);
+    return () => window.clearTimeout(timeout);
+  }, [currentPage, pages.length, seconds]);
+
+  return <>{pages.map(({ tiles }, index) => <div key={index} hidden={index !== currentPage}>
+    <RewardBoardScene board={{ ...grid, tiles }} slots={slots} />
+  </div>)}</>;
 }

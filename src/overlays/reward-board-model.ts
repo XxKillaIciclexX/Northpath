@@ -2,6 +2,8 @@ import type { OverlayRule } from '../../companion/src/App';
 import { wikilyImageUrl } from './wikily-image-url.ts';
 
 export const boardLimit = 10;
+export const boardPageLimit = 10;
+export const pageDuration = { min: 2, max: 60, initial: 10 };
 export const boardTones = { ember: 'Ember', rose: 'Pink', violet: 'Violet', blue: 'Blue', lime: 'Lime', gold: 'Gold' };
 export type BoardTone = keyof typeof boardTones;
 export const tileSliders = [
@@ -12,10 +14,11 @@ export const tileSliders = [
 ] as const;
 type TileLayout = Partial<Record<typeof tileSliders[number]['key'], number>> & { showGiftName?: boolean };
 export type TileSettings = { id: string; artwork: string; tone?: BoardTone; useWikily?: boolean; wikilyUrl?: string; layout?: TileLayout };
-export type BoardSettings = { columns: number; ruleIds: string[] | null; tiles: TileSettings[]; preferWikily?: boolean };
+export type BoardPageSettings = { id: string; ruleIds: string[] | null; seconds: number };
+export type BoardSettings = { columns: number; pages: BoardPageSettings[]; tiles: TileSettings[]; preferWikily?: boolean };
 export type RewardTile = { trigger: string; badge: string; giftImage?: string; artwork: string; rewardImage?: string;
   title: string; detail: string; quantity?: number; tone: BoardTone; layout?: TileLayout };
-export const defaultBoard: BoardSettings = { columns: 5, ruleIds: null, tiles: [] };
+export const defaultBoard: BoardSettings = { columns: 5, pages: [{ id: 'first-page', ruleIds: null, seconds: pageDuration.initial }], tiles: [] };
 const tones = Object.keys(boardTones) as BoardTone[];
 const playerIcons = new Map([
   ['launch', '🚀'], ['force-poop', '💩'], ['damage', '💥'], ['heal', '💚'], ['freeze', '🧊'], ['kill', '💀'],
@@ -59,13 +62,34 @@ function parseTileLayout(value: unknown): TileLayout | null {
   return layout;
 }
 
-export function parseBoardSettings(value: unknown): BoardSettings | null {
+export function validPageDuration(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= pageDuration.min && value <= pageDuration.max;
+}
+
+function parseBoardPage(value: unknown): BoardPageSettings | null {
   if (!value || typeof value !== 'object') return null;
-  const { columns, ruleIds, tiles, preferWikily } = value as Record<string, unknown>;
-  if (typeof columns !== 'number' || ![2, 3, 4, 5].includes(columns) || !Array.isArray(tiles) || tiles.length > 100 ||
-      (preferWikily !== undefined && typeof preferWikily !== 'boolean') ||
+  const { id, ruleIds, seconds } = value as Record<string, unknown>;
+  if (typeof id !== 'string' || !id || id.length > 160 || !validPageDuration(seconds) ||
       (ruleIds !== null && (!Array.isArray(ruleIds) || ruleIds.length > boardLimit ||
         !ruleIds.every(id => typeof id === 'string' && id.length <= 160)))) return null;
+  return { id, ruleIds: ruleIds === null ? null : [...new Set<string>(ruleIds)], seconds };
+}
+
+export function parseBoardSettings(value: unknown): BoardSettings | null {
+  if (!value || typeof value !== 'object') return null;
+  const { columns, ruleIds, pages: storedPages, tiles, preferWikily } = value as Record<string, unknown>;
+  if (typeof columns !== 'number' || ![2, 3, 4, 5].includes(columns) || !Array.isArray(tiles) || tiles.length > boardLimit * boardPageLimit ||
+      (preferWikily !== undefined && typeof preferWikily !== 'boolean')) return null;
+  const pages: BoardPageSettings[] = [];
+  const pageIds = new Set<string>();
+  const rawPages = storedPages === undefined ? [{ ...defaultBoard.pages[0], ruleIds }] : storedPages;
+  if (!Array.isArray(rawPages) || !rawPages.length || rawPages.length > boardPageLimit) return null;
+  for (const rawPage of rawPages) {
+    const page = parseBoardPage(rawPage);
+    if (!page || pageIds.has(page.id)) return null;
+    pageIds.add(page.id);
+    pages.push(page);
+  }
   const checkedTiles: TileSettings[] = [];
   for (const row of tiles) {
     if (!row || typeof row.id !== 'string' || row.id.length > 160 || typeof row.artwork !== 'string' || row.artwork.length > 12 ||
@@ -76,11 +100,11 @@ export function parseBoardSettings(value: unknown): BoardSettings | null {
     checkedTiles.push({ id: row.id, artwork: row.artwork, tone: row.tone, useWikily: row.useWikily, wikilyUrl: row.wikilyUrl,
       ...(Object.keys(layout).length && { layout }) });
   }
-  return { columns, ruleIds: ruleIds === null ? null : [...new Set<string>(ruleIds)], tiles: checkedTiles, preferWikily };
+  return { columns, pages, tiles: checkedTiles, preferWikily };
 }
 
-export function chosenBoardRules(rules: OverlayRule[], settings: BoardSettings) {
-  const ids = settings.ruleIds === null ? null : new Set(settings.ruleIds);
+export function chosenBoardRules(rules: OverlayRule[], page: BoardPageSettings) {
+  const ids = page.ruleIds === null ? null : new Set(page.ruleIds);
   return rules.filter(rule => ids?.has(rule.id) ?? true).slice(0, boardLimit);
 }
 

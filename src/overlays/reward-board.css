@@ -3,6 +3,7 @@
   --tile-width: min(calc(13.5cqw * var(--board-scale)), calc(84cqw / var(--board-columns)), calc(78cqh / var(--board-rows)));
   display: grid;
   grid-template-columns: repeat(var(--board-columns), var(--tile-width));
+  grid-template-rows: repeat(var(--board-rows), calc(var(--tile-width) * 1.08));
   gap: calc(var(--tile-width) * .12);
   padding: 0;
   margin: 0;

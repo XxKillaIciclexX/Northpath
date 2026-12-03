@@ -5,7 +5,7 @@ import { hasGiftRegion, type GiftCatalogLoader } from '../../companion/src/GiftL
 import OverlayScene from './OverlayScene';
 import RewardBoardControls from './RewardBoardControls';
 import RewardBoardScene from './RewardBoardScene';
-import { getOverlayUrl, getRewardBoardUrl, loadOverlayProjects, motions, positions, sampleEvents, starterRewardBoard, templates, type OverlayProject, type OverlayStyle, type SampleEvent } from './model';
+import { getOverlayUrl, getRewardBoardRotationUrl, getRewardBoardUrl, loadOverlayProjects, motions, positions, sampleEvents, starterRewardBoard, templates, type OverlayProject, type OverlayStyle, type SampleEvent } from './model';
 import { buildRewardTiles, chosenBoardRules, defaultBoard } from './reward-board-model';
 import { wikilyArtwork } from './wikily-artwork';
 import './overlay-builder.css';
@@ -24,6 +24,7 @@ export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules
   const storageKey = `northpath.icepack.overlays.v1.${workspaceId}`;
   const [projects, setProjects] = useState(() => loadOverlayProjects(storageKey));
   const [selectedId, setSelectedId] = useState(() => projects[0].id);
+  const [boardPageId, setBoardPageId] = useState('');
   const [sample, setSample] = useState<SampleEvent>('gift');
   const [trial, setTrial] = useState<{ event: SampleEvent; key: number }>();
   const [message, setMessage] = useState('');
@@ -36,16 +37,27 @@ export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules
   const style = selected.style;
   const isBoard = style.mode === 'board';
   const board = selected.board ?? defaultBoard;
-  const chosen = isBoard ? chosenBoardRules(rules, board) : [];
-  const giftCount = chosen.filter(rule => rule.trigger === 'gift').length;
+  const page = board.pages.find(entry => entry.id === boardPageId) ?? board.pages[0];
+  const pageRules = isBoard ? board.pages.map(entry => ({ ...entry, chosen: chosenBoardRules(rules, entry) })) : [];
+  const chosen = pageRules.find(entry => entry.id === page.id)?.chosen ?? [];
+  const giftCount = pageRules.flatMap(entry => entry.chosen).filter(rule => rule.trigger === 'gift').length;
   const lookupRegion = giftCount && hasGiftRegion(region) && loadGiftCatalog ? region : undefined;
   const currentArtwork = giftArtwork && giftArtwork.region === lookupRegion && giftArtwork.load === loadGiftCatalog && giftArtwork.attempt === giftAttempt
     ? giftArtwork : undefined;
   const loadingArtwork = Boolean(lookupRegion && !currentArtwork);
-  const tiles = buildRewardTiles(chosen, board, currentArtwork?.images ?? undefined, rule => wikilyArtwork(rule.reward, rule.catalogId).image);
-  const missingArtwork = giftCount - tiles.filter(tile => tile.giftImage).length;
-  const scene = { position: style.position, scale: style.scale, columns: board.columns, tiles };
-  const source = isBoard ? (chosen.length && !loadingArtwork ? getRewardBoardUrl(scene) : '') : getOverlayUrl(style);
+  const allPages = pageRules.map(entry => ({
+    id: entry.id, seconds: entry.seconds,
+    tiles: buildRewardTiles(entry.chosen, board, currentArtwork?.images ?? undefined, rule => wikilyArtwork(rule.reward, rule.catalogId).image),
+  }));
+  const pages = allPages.filter(entry => entry.tiles.length).map(({ seconds, tiles }) => ({ seconds, tiles }));
+  const missingArtwork = giftCount - pages.flatMap(entry => entry.tiles).filter(tile => tile.giftImage).length;
+  const grid = { position: style.position, scale: style.scale, columns: board.columns };
+  const scene = { ...grid, tiles: allPages.find(entry => entry.id === page.id)?.tiles ?? [] };
+  const slots = Math.max(0, ...pages.map(entry => entry.tiles.length));
+  let source = '';
+  if (!isBoard) source = getOverlayUrl(style);
+  else if (!loadingArtwork && pages.length === 1) source = getRewardBoardUrl({ ...grid, tiles: pages[0].tiles });
+  else if (!loadingArtwork && pages.length > 1) source = getRewardBoardRotationUrl({ ...grid, pages });
 
   useEffect(() => {
     if (!lookupRegion || !loadGiftCatalog) return;
@@ -132,12 +144,13 @@ export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules
             <span className="text-xs tabular-nums text-slate-400">1920 × 1080</span>
           </div>
           <div className="overlay-editor-canvas">
-            {isBoard ? <RewardBoardScene board={scene} /> :
+            {isBoard ? <RewardBoardScene board={scene} slots={slots} /> :
               <OverlayScene key={trial?.key ?? 'banner'} style={style} event={trial ? sampleEvents[trial.event] : undefined} />}
-            {isBoard && !chosen.length && <p className="absolute inset-0 grid place-items-center p-4 text-center text-sm text-slate-200">Choose a reward rule to start your board.</p>}
+            {isBoard && !chosen.length && <p className="absolute inset-0 grid place-items-center p-4 text-center text-sm text-slate-200">Choose a reward rule for this page.</p>}
           </div>
           {isBoard ? <div className="mt-3 space-y-2 text-sm text-slate-300">
-            <p>This board stays visible in OBS. Each tile shows an enabled trigger and its configured reward.</p>
+            <p>{board.pages.length > 1 ? 'OBS cycles through populated pages in order. Empty pages are skipped.'
+              : 'This board stays visible in OBS. Each tile shows an enabled trigger and its configured reward.'}</p>
             {loadingArtwork && <p role="status">Loading TikTok gift images…</p>}
             {giftCount > 0 && !loadGiftCatalog && <p>Sign in to load gift images from TikTok’s regional catalog.</p>}
             {giftCount > 0 && loadGiftCatalog && !lookupRegion && <p>Choose a TikTok gift region in Reward Rules to load gift images.</p>}
@@ -159,6 +172,9 @@ export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules
           <h2 className="font-semibold text-white" id="overlay-source-title">OBS browser source</h2>
           <p className="mt-2 text-sm text-slate-300">Add a Browser source in OBS, paste this URL, and set Width to 1920 and Height to 1080. Copy again after editing.</p>
           {style.mode === 'alert' && <p className="mt-2 text-sm text-slate-300">Event alerts are preview-only in this build. Use the test source to try an alert in OBS.</p>}
+          {pages.length > 1 && !loadingArtwork && !source && <p role="status" className="mt-2 text-sm text-slate-300">
+            This board is too large for one OBS URL. Remove a few tiles or split it into two overlays.
+          </p>}
           <div className="mt-4 flex flex-wrap gap-2">
             <button type="button" className="btn btn-primary" disabled={!source} onClick={() => void copySource()}><Copy size={16} /> Copy OBS URL</button>
             {source && <a className="btn btn-ghost" href={isBoard ? source : getOverlayUrl(style, sample)} target="_blank" rel="noreferrer">
@@ -202,7 +218,7 @@ export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules
             </select>
           </label>
         </div>
-        {isBoard ? <RewardBoardControls key={selected.id} rules={rules} chosen={chosen} board={board}
+        {isBoard ? <RewardBoardControls key={selected.id} rules={rules} chosen={chosen} board={board} page={page} selectPage={setBoardPageId}
           change={board => updateProject({ board })} openRules={openRules} /> : style.mode === 'banner' ? <>
           <label className="block text-sm text-slate-300">Title<input className="field mt-1" value={style.title} maxLength={70} onChange={event => updateStyle({ title: event.target.value })} /></label>
           <label className="block text-sm text-slate-300">Subtitle<input className="field mt-1" value={style.subtitle} maxLength={100} onChange={event => updateStyle({ subtitle: event.target.value })} /></label>

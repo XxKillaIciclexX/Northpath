@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readOverlayHash, starterOverlay } from '../src/overlays/model.ts';
+import { deflateRawSync } from 'node:zlib';
+import { getRewardBoardRotationUrl, readOverlayHash, starterOverlay } from '../src/overlays/model.ts';
 import { buildRewardTiles, chosenBoardRules, defaultBoard, parseBoardSettings } from '../src/overlays/reward-board-model.ts';
 import { wikilyArtwork } from '../src/overlays/wikily-artwork.ts';
 import { wikilyImageUrl } from '../src/overlays/wikily-image-url.ts';
@@ -30,8 +31,8 @@ test('the board source preserves triggers, rewards and quantities in a bounded s
   const rule = { id: 'rose', trigger: 'gift', giftId: '5655', triggerLabel: 'Rose', title: 'Stone', reward: 'item',
     detail: '', quantity: 5, artworkHint: 'Stone Resources' };
   const giftImage = 'https://p16-webcast.tiktokcdn.com/img/rose.webp';
-  const settings = { ...defaultBoard, ruleIds: ['rose'], tiles: [{ id: 'rose', artwork: '💎', tone: 'blue' }] };
-  const chosen = chosenBoardRules([rule, { ...rule, id: 'other' }], settings);
+  const settings = parseBoardSettings({ columns: 5, ruleIds: ['rose'], tiles: [{ id: 'rose', artwork: '💎', tone: 'blue' }] });
+  const chosen = chosenBoardRules([rule, { ...rule, id: 'other' }], settings.pages[0]);
   const tiles = buildRewardTiles(chosen, settings, new Map([['5655', giftImage], ['Rose', 'https://p2-webcast.tiktokcdn.com/other.webp']]));
   assert.deepEqual(tiles, [{ trigger: 'Rose', badge: '', giftImage, title: 'Stone', detail: '', quantity: 5, artwork: '💎', tone: 'blue' }]);
   assert.equal(buildRewardTiles(chosen, settings)[0].badge, '');
@@ -48,6 +49,40 @@ test('the board source preserves triggers, rewards and quantities in a bounded s
   }
   assert.equal(readOverlayHash(boardHash({ ...board, tiles: Array(11).fill(tiles[0]) })), null);
   assert.equal(readOverlayHash(boardHash({ ...board, tiles: [{ ...tiles[0], tone: 'arbitrary' }] })), null);
+});
+
+test('existing boards migrate to one page and new pages retain their own rules and timers', () => {
+  const legacy = { columns: 4, ruleIds: ['rose'], tiles: [] };
+  const migrated = parseBoardSettings(legacy);
+  assert.deepEqual(migrated.pages, [{ id: 'first-page', ruleIds: ['rose'], seconds: 10 }]);
+  const pages = [...migrated.pages, { id: 'second-page', ruleIds: ['like'], seconds: 25 }];
+  const rules = [{ id: 'rose' }, { id: 'like' }];
+  const saved = parseBoardSettings(JSON.parse(JSON.stringify({ ...migrated, pages })));
+  assert.deepEqual(saved.pages, pages);
+  assert.deepEqual(saved.pages.map(page => chosenBoardRules(rules, page)), [[rules[0]], [rules[1]]]);
+  assert.equal(parseBoardSettings({ ...migrated, pages: [pages[0], pages[0]] }), null);
+  assert.equal(parseBoardSettings({ ...migrated, pages: [{ ...pages[0], seconds: 61 }] }), null);
+});
+
+test('a compressed OBS URL preserves page order, individual durations and up to ten tiles per page', () => {
+  const tile = { trigger: 'Rose', badge: '', title: 'Stone', detail: '', quantity: 5, artwork: '🪨', tone: 'blue',
+    giftImage: 'https://p16-webcast.tiktokcdn.com/img/rose.webp', layout: { artworkX: -15, showGiftName: false } };
+  const pages = Array.from({ length: 10 }, (_, index) => ({
+    seconds: 2 + index, tiles: Array.from({ length: 10 }, (_, slot) => ({
+      ...tile, trigger: `Gift ${index + 1} · ${slot + 1}`, quantity: index * 10 + slot + 1,
+    })),
+  }));
+  const rotation = { position: 'center', scale: 100, columns: 5, pages };
+  const url = new URL(getRewardBoardRotationUrl(rotation, 'https://northpath.ai'));
+  assert.ok(url.href.length < 32767);
+  assert.deepEqual(readOverlayHash(url.hash), { rotation });
+  const encode = json => '#v=3&board=' + deflateRawSync(json).toString('base64url');
+  for (const invalid of [[pages[0]], [...pages, pages[0]], [{ ...pages[0], seconds: 0 }, pages[1]],
+    [{ ...pages[0], tiles: [] }, pages[1]], [{ ...pages[0], tiles: Array(11).fill(tile) }, pages[1]]]) {
+    assert.equal(readOverlayHash(encode(JSON.stringify({ ...rotation, pages: invalid }))), null);
+  }
+  assert.equal(readOverlayHash(encode(' '.repeat(600_000) + JSON.stringify(rotation))), null);
+  assert.equal(readOverlayHash('#v=3&board=bad-data'), null);
 });
 
 test('per-tile artwork placement and gift display survive saved settings and the OBS link', () => {

@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import type { OverlayRule } from '../../companion/src/App';
-import { boardLimit, boardTones, tileSliders, usesWikily, type BoardSettings, type BoardTone, type TileSettings } from './reward-board-model';
+import { boardLimit, boardPageLimit, boardTones, chosenBoardRules, pageDuration, tileSliders, usesWikily,
+  type BoardPageSettings, type BoardSettings, type BoardTone, type TileSettings } from './reward-board-model';
 import { wikilyArtwork } from './wikily-artwork';
 import { wikilyImageUrl } from './wikily-image-url';
 
-export default function RewardBoardControls({ rules, chosen, board, change, openRules }: {
-  rules: OverlayRule[]; chosen: OverlayRule[]; board: BoardSettings; change: (board: BoardSettings) => void; openRules: () => void;
+export default function RewardBoardControls({ rules, chosen, board, page, selectPage, change, openRules }: {
+  rules: OverlayRule[]; chosen: OverlayRule[]; board: BoardSettings; page: BoardPageSettings; selectPage: (id: string) => void;
+  change: (board: BoardSettings) => void; openRules: () => void;
 }) {
   const [editing, setEditing] = useState('');
   const selectedIds = chosen.map(rule => rule.id);
@@ -16,6 +18,28 @@ export default function RewardBoardControls({ rules, chosen, board, change, open
   const wiki = tile && wikilyArtwork(tile.reward, tile.catalogId);
   const imageText = settings?.wikilyUrl?.trim();
 
+  function updatePage(patch: Partial<BoardPageSettings>) {
+    change({ ...board, pages: board.pages.map(entry => entry.id === page.id ? { ...entry, ...patch } : entry) });
+  }
+
+  function addPage() {
+    const pages = board.pages.map(entry => entry.ruleIds === null
+      ? { ...entry, ruleIds: chosenBoardRules(rules, entry).map(rule => rule.id) } : entry);
+    const assigned = new Set(pages.flatMap(entry => entry.ruleIds ?? []));
+    const ruleIds = rules.filter(rule => !assigned.has(rule.id)).slice(0, boardLimit).map(rule => rule.id);
+    const id = crypto.randomUUID();
+    change({ ...board, pages: [...pages, { id, ruleIds, seconds: pageDuration.initial }] });
+    selectPage(id);
+  }
+
+  function removePage() {
+    if (chosen.length && !window.confirm('Remove this page from the reward board?')) return;
+    const index = board.pages.indexOf(page);
+    const pages = board.pages.filter(entry => entry.id !== page.id);
+    change({ ...board, pages });
+    selectPage(pages[Math.min(index, pages.length - 1)].id);
+  }
+
   function customize(id: string, patch: Partial<TileSettings>) {
     const current = board.tiles.find(entry => entry.id === id) ?? { id, artwork: '' };
     const stillAvailable = new Set(rules.map(rule => rule.id));
@@ -23,7 +47,7 @@ export default function RewardBoardControls({ rules, chosen, board, change, open
     const next = { ...current, ...patch };
     const customized = next.tone || next.artwork.trim() || next.useWikily !== undefined || next.wikilyUrl?.trim() ||
       Object.values(next.layout ?? {}).some(value => value !== undefined);
-    change({ ...board, tiles: customized ? [...other.slice(-99), next] : other });
+    change({ ...board, tiles: customized ? [...other.slice(1 - boardLimit * boardPageLimit), next] : other });
   }
 
   return <div className="space-y-4">
@@ -37,6 +61,24 @@ export default function RewardBoardControls({ rules, chosen, board, change, open
         onChange={event => change({ ...board, preferWikily: event.target.checked })} />
       Use Wikily artwork by default
     </label>
+    <fieldset className="space-y-3 border-t border-slate-700 pt-2">
+      <legend className="pr-2 text-sm text-slate-300">Board pages</legend>
+      <label className="block text-sm text-slate-300">Preview page
+        <select className="field mt-1" value={page.id} onChange={event => selectPage(event.currentTarget.value)}>
+          {board.pages.map((entry, index) => <option key={entry.id} value={entry.id}>Page {index + 1}</option>)}
+        </select>
+      </label>
+      {board.pages.length > 1 && <label className="block text-sm text-slate-300">
+        <span className="flex justify-between gap-2">Time on screen<span className="tabular-nums text-cyan-200">{page.seconds} s</span></span>
+        <input className="mt-1 block w-full accent-cyan-400" type="range" aria-label="Time on screen" aria-valuetext={`${page.seconds} seconds`}
+          min={pageDuration.min} max={pageDuration.max} value={page.seconds}
+          onChange={event => updatePage({ seconds: event.currentTarget.valueAsNumber })} />
+      </label>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="btn btn-ghost" disabled={board.pages.length >= boardPageLimit} onClick={addPage}>Add page</button>
+        {board.pages.length > 1 && <button type="button" className="btn btn-ghost" onClick={removePage}>Remove page</button>}
+      </div>
+    </fieldset>
     <fieldset>
       <legend className="text-sm text-slate-300">Rules to display</legend>
       {rules.length > 0 && <div className="mt-2 max-h-48 space-y-2 overflow-y-auto rounded-xl border border-slate-700 p-2">
@@ -44,7 +86,7 @@ export default function RewardBoardControls({ rules, chosen, board, change, open
           <input type="checkbox" className="mt-1 accent-cyan-400" checked={chosenIds.has(rule.id)}
             disabled={selectedIds.length === boardLimit && !chosenIds.has(rule.id)} onChange={event => {
               const ruleIds = event.target.checked ? [...selectedIds, rule.id] : selectedIds.filter(id => id !== rule.id);
-              change({ ...board, ruleIds });
+              updatePage({ ruleIds });
             }} />
           <span className="min-w-0 break-words">{rule.triggerLabel} → {rule.title}</span>
         </label>)}

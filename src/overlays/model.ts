@@ -1,4 +1,5 @@
-import { parseBoardSettings, parseRewardTiles, type BoardSettings, type RewardTile } from './reward-board-model.ts';
+import { deflateSync, Inflate } from 'fflate';
+import { boardPageLimit, parseBoardSettings, parseRewardTiles, validPageDuration, type BoardSettings, type RewardTile } from './reward-board-model.ts';
 
 export const templates = {
   frost: { label: 'Frosted card', accent: '#67e8f9' },
@@ -23,7 +24,9 @@ export type OverlayStyle = {
   opacity: number; scale: number; duration: number;
 };
 export type OverlayProject = { id: string; name: string; style: OverlayStyle; board?: BoardSettings };
-export type RewardBoard = { position: OverlayStyle['position']; scale: number; columns: number; tiles: RewardTile[] };
+type RewardBoardGrid = { position: OverlayStyle['position']; scale: number; columns: number };
+export type RewardBoard = RewardBoardGrid & { tiles: RewardTile[] };
+export type RewardBoardRotation = RewardBoardGrid & { pages: { seconds: number; tiles: RewardTile[] }[] };
 export type SampleEvent = keyof typeof sampleEvents;
 const exampleStyle: OverlayStyle = {
   template: 'frost', position: 'bottom-left', motion: 'slide', mode: 'banner', title: 'The Ice Pack', subtitle: 'ARK: Survival Ascended',
@@ -79,18 +82,70 @@ export function getOverlayUrl(style: OverlayStyle, sample?: SampleEvent) {
 
 export function getRewardBoardUrl(board: RewardBoard) {
   const url = new URL('/overlay/', window.location.origin);
-  const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(board))))
-    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  url.hash = new URLSearchParams({ v: '2', board: encoded }).toString();
+  url.hash = new URLSearchParams({ v: '2', board: encodeBoardBytes(new TextEncoder().encode(JSON.stringify(board))) }).toString();
   return url.href;
+}
+
+const rotationUrlLimit = 32767;
+const rotationByteLimit = 512 * 1024;
+
+function encodeBoardBytes(bytes: Uint8Array) {
+  let text = '';
+  for (let offset = 0; offset < bytes.length; offset += 8192) {
+    text += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+  }
+  return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export function getRewardBoardRotationUrl(rotation: RewardBoardRotation, origin = window.location.origin) {
+  const url = new URL('/overlay/', origin);
+  const bytes = new TextEncoder().encode(JSON.stringify(rotation));
+  if (bytes.length > rotationByteLimit) return '';
+  url.hash = new URLSearchParams({ v: '3', board: encodeBoardBytes(deflateSync(bytes)) }).toString();
+  return url.href.length <= rotationUrlLimit ? url.href : '';
+}
+
+function expandBoardBytes(compressed: Uint8Array) {
+  const output = new Uint8Array(rotationByteLimit);
+  let length = 0;
+  const inflater = new Inflate(chunk => {
+    output.set(chunk, length);
+    length += chunk.length;
+  });
+  // Bound the output even when a short, untrusted fragment expands heavily.
+  for (let offset = 0; offset < compressed.length; offset += 1024) {
+    inflater.push(compressed.subarray(offset, offset + 1024), offset + 1024 >= compressed.length);
+  }
+  return output.subarray(0, length);
+}
+
+function parseRewardBoardGrid(fields: Record<string, unknown>): RewardBoardGrid | null {
+  const { position, scale, columns } = fields;
+  return includesKey(positions, position) && boundedInteger(scale, 60, 150) && boundedInteger(columns, 2, 5)
+    ? { position, scale, columns } : null;
 }
 
 function parseRewardBoard(value: unknown): RewardBoard | null {
   if (!value || typeof value !== 'object') return null;
-  const { position, scale, columns, tiles } = value as Record<string, unknown>;
-  if (!includesKey(positions, position) || !boundedInteger(scale, 60, 150) || !boundedInteger(columns, 2, 5)) return null;
-  const checked = parseRewardTiles(tiles);
-  return checked ? { position, scale, columns, tiles: checked } : null;
+  const fields = value as Record<string, unknown>;
+  const grid = parseRewardBoardGrid(fields);
+  const tiles = parseRewardTiles(fields.tiles);
+  return grid && tiles ? { ...grid, tiles } : null;
+}
+
+function parseRewardBoardRotation(value: unknown): RewardBoardRotation | null {
+  if (!value || typeof value !== 'object') return null;
+  const fields = value as Record<string, unknown>;
+  const grid = parseRewardBoardGrid(fields);
+  if (!grid || !Array.isArray(fields.pages) || fields.pages.length < 2 || fields.pages.length > boardPageLimit) return null;
+  const pages: RewardBoardRotation['pages'] = [];
+  for (const page of fields.pages) {
+    if (!page || typeof page !== 'object' || !validPageDuration(page.seconds)) return null;
+    const tiles = parseRewardTiles(page.tiles);
+    if (!tiles?.length) return null;
+    pages.push({ seconds: page.seconds, tiles });
+  }
+  return { ...grid, pages };
 }
 
 export function readOverlayHash(hash: string) {
@@ -98,10 +153,14 @@ export function readOverlayHash(hash: string) {
   const query = new URLSearchParams(hash.slice(1));
   const version = query.get('v');
   try {
-    if (version === '2') {
+    if (version === '2' || version === '3') {
       const encoded = query.get('board');
-      if (!encoded || !/^[A-Za-z0-9_-]+$/.test(encoded)) return null;
+      if (!encoded || !/^[A-Za-z0-9_-]+$/.test(encoded) || (version === '3' && hash.length > rotationUrlLimit)) return null;
       const bytes = Uint8Array.from(atob(encoded.replace(/-/g, '+').replace(/_/g, '/')), char => char.charCodeAt(0));
+      if (version === '3') {
+        const rotation = parseRewardBoardRotation(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(expandBoardBytes(bytes))));
+        return rotation ? { rotation } : null;
+      }
       const board = parseRewardBoard(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
       return board ? { board } : null;
     }

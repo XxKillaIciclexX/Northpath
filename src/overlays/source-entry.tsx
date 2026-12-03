@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import OverlayScene from './OverlayScene';
-import RewardBoardScene from './RewardBoardScene';
+import RewardBoardScene, { RotatingRewardBoard } from './RewardBoardScene';
 import { readOverlayHash, sampleEvents } from './model';
 
 function Source({ hash }: { hash: string }) {
@@ -16,6 +16,7 @@ function Source({ hash }: { hash: string }) {
     return () => window.clearTimeout(timeout);
   }, [testing, duration]);
   if (configuration?.board) return <RewardBoardScene board={configuration.board} />;
+  if (configuration?.rotation) return <RotatingRewardBoard rotation={configuration.rotation} />;
   if (!style) return null;
   return <OverlayScene style={style} event={testing && sample ? sampleEvents[sample] : undefined} />;
 }
