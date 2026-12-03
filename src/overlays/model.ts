@@ -1,5 +1,6 @@
 import { deflateSync, Inflate } from 'fflate';
-import { boardPageLimit, parseBoardSettings, parseRewardTiles, validPageDuration, type BoardSettings, type RewardTile } from './reward-board-model.ts';
+import { boardPageLimit, parseBoardSettings, parsePortraitMargins, parseRewardTiles, validPageDuration,
+  type BoardSettings, type PortraitMargins, type RewardTile } from './reward-board-model.ts';
 
 export const templates = {
   frost: { label: 'Frosted card', accent: '#67e8f9' },
@@ -24,7 +25,7 @@ export type OverlayStyle = {
   opacity: number; scale: number; duration: number;
 };
 export type OverlayProject = { id: string; name: string; style: OverlayStyle; board?: BoardSettings };
-type RewardBoardGrid = { position: OverlayStyle['position']; scale: number; columns: number };
+type RewardBoardGrid = { position: OverlayStyle['position']; scale: number; columns: number; portraitMargins?: PortraitMargins };
 export type RewardBoard = RewardBoardGrid & { tiles: RewardTile[] };
 export type RewardBoardRotation = RewardBoardGrid & { pages: { seconds: number; tiles: RewardTile[] }[] };
 export type SampleEvent = keyof typeof sampleEvents;
@@ -80,8 +81,8 @@ export function getOverlayUrl(style: OverlayStyle, sample?: SampleEvent) {
   return url.href;
 }
 
-export function getRewardBoardUrl(board: RewardBoard) {
-  const url = new URL('/overlay/', window.location.origin);
+export function getRewardBoardUrl(board: RewardBoard, origin = window.location.origin) {
+  const url = new URL('/overlay/', origin);
   url.hash = new URLSearchParams({ v: '2', board: encodeBoardBytes(new TextEncoder().encode(JSON.stringify(board))) }).toString();
   return url.href;
 }
@@ -120,9 +121,11 @@ function expandBoardBytes(compressed: Uint8Array) {
 }
 
 function parseRewardBoardGrid(fields: Record<string, unknown>): RewardBoardGrid | null {
-  const { position, scale, columns } = fields;
-  return includesKey(positions, position) && boundedInteger(scale, 60, 150) && boundedInteger(columns, 2, 5)
-    ? { position, scale, columns } : null;
+  const { position, scale, columns, portraitMargins: rawMargins } = fields;
+  if (!includesKey(positions, position) || !boundedInteger(scale, 60, 150) || !boundedInteger(columns, 2, 5)) return null;
+  if (rawMargins === undefined) return { position, scale, columns };
+  const portraitMargins = parsePortraitMargins(rawMargins);
+  return portraitMargins && { position, scale, columns, portraitMargins };
 }
 
 function parseRewardBoard(value: unknown): RewardBoard | null {

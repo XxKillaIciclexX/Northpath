@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deflateRawSync } from 'node:zlib';
-import { getRewardBoardRotationUrl, readOverlayHash, starterOverlay } from '../src/overlays/model.ts';
+import { getRewardBoardRotationUrl, getRewardBoardUrl, readOverlayHash, starterOverlay } from '../src/overlays/model.ts';
 import { buildRewardTiles, chosenBoardRules, defaultBoard, parseBoardSettings } from '../src/overlays/reward-board-model.ts';
 import { wikilyArtwork } from '../src/overlays/wikily-artwork.ts';
 import { wikilyImageUrl } from '../src/overlays/wikily-image-url.ts';
@@ -83,6 +83,26 @@ test('a compressed OBS URL preserves page order, individual durations and up to 
   }
   assert.equal(readOverlayHash(encode(' '.repeat(600_000) + JSON.stringify(rotation))), null);
   assert.equal(readOverlayHash('#v=3&board=bad-data'), null);
+});
+
+test('portrait margins persist in projects and in both static and rotating OBS URLs', () => {
+  const margins = { left: 0, right: 93, top: 65, bottom: 170 };
+  const project = { ...defaultBoard, portrait: { enabled: true, margins } };
+  assert.deepEqual(parseBoardSettings(JSON.parse(JSON.stringify(project))).portrait, project.portrait);
+  assert.deepEqual(parseBoardSettings({ ...project, portrait: { enabled: false, margins } }).portrait, { enabled: false, margins });
+
+  const origin = 'https://northpath.ai';
+  const tile = { trigger: 'Rose', badge: '', title: 'Stone', detail: '', quantity: 5, artwork: '🪨', tone: 'ember' };
+  const grid = { position: 'center', scale: 100, columns: 2, portraitMargins: margins };
+  const board = { ...grid, tiles: [tile] };
+  const rotation = { ...grid, pages: [{ seconds: 2, tiles: [tile] }, { seconds: 6, tiles: [tile] }] };
+  assert.deepEqual(readOverlayHash(new URL(getRewardBoardUrl(board, origin)).hash), { board });
+  assert.deepEqual(readOverlayHash(new URL(getRewardBoardRotationUrl(rotation, origin)).hash), { rotation });
+  for (const portraitMargins of [{ ...margins, left: -1 }, { ...margins, right: 201 }, { ...margins, top: '12' }, { ...margins, bottom: 9.5 }, {}]) {
+    assert.equal(parseBoardSettings({ ...project, portrait: { enabled: true, margins: portraitMargins } }), null);
+    assert.equal(readOverlayHash(new URL(getRewardBoardUrl({ ...board, portraitMargins }, origin)).hash), null);
+    assert.equal(readOverlayHash(new URL(getRewardBoardRotationUrl({ ...rotation, portraitMargins }, origin)).hash), null);
+  }
 });
 
 test('per-tile artwork placement and gift display survive saved settings and the OBS link', () => {

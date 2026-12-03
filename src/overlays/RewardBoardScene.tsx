@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import type { RewardBoard, RewardBoardRotation } from './model';
-import type { RewardTile } from './reward-board-model';
+import { portraitSize, type RewardTile } from './reward-board-model';
 import './overlay-scene.css';
 import './reward-board.css';
 
@@ -14,11 +14,18 @@ function RewardArtwork({ tile }: { tile: RewardTile }) {
 
 export default function RewardBoardScene({ board, slots = board.tiles.length }: { board: RewardBoard; slots?: number }) {
   if (!board.tiles.length) return null;
-  const columns = Math.min(board.columns, slots);
+  const { portraitMargins } = board;
+  const columns = portraitMargins ? 2 : Math.min(board.columns, slots);
   const grid = {
     '--board-columns': columns, '--board-rows': Math.ceil(slots / columns), '--board-scale': board.scale / 100,
+    ...(portraitMargins && {
+      '--portrait-left': `${portraitMargins.left * 100 / portraitSize.width}cqw`,
+      '--portrait-right': `${portraitMargins.right * 100 / portraitSize.width}cqw`,
+      '--portrait-top': `${portraitMargins.top * 100 / portraitSize.height}cqh`,
+      '--portrait-bottom': `${portraitMargins.bottom * 100 / portraitSize.height}cqh`,
+    }),
   } as CSSProperties;
-  return <div className="stream-overlay-stage reward-board-stage">
+  return <div className="stream-overlay-stage reward-board-stage" data-layout={portraitMargins ? 'portrait' : undefined}>
     <div className="stream-overlay-anchor" data-position={board.position}>
       <ul className="reward-board" style={grid} aria-label="TikTok triggers and ARK rewards">
         {board.tiles.map((tile, index) => {
@@ -27,7 +34,8 @@ export default function RewardBoardScene({ board, slots = board.tiles.length }: 
             '--artwork-x': artworkX / 100, '--artwork-y': artworkY / 100,
             '--artwork-scale': artworkScale / 100, '--gift-scale': giftScale / 100,
           } as CSSProperties;
-          return <li className="reward-tile" data-tone={tile.tone} key={index} style={layout}
+          return <li className="reward-tile" data-tone={tile.tone} data-trigger-art={tile.giftImage ? 'gift' : tile.badge ? 'badge' : undefined}
+            key={index} style={layout}
             aria-label={showGiftName ? undefined : `${tile.trigger} → ${tile.title}`}>
             <div className="reward-tile-face">
               {showGiftName && <span className="reward-tile-trigger">{tile.trigger}</span>}

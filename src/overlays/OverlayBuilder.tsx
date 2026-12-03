@@ -6,7 +6,7 @@ import OverlayScene from './OverlayScene';
 import RewardBoardControls from './RewardBoardControls';
 import RewardBoardScene from './RewardBoardScene';
 import { getOverlayUrl, getRewardBoardRotationUrl, getRewardBoardUrl, loadOverlayProjects, motions, positions, sampleEvents, starterRewardBoard, templates, type OverlayProject, type OverlayStyle, type SampleEvent } from './model';
-import { buildRewardTiles, chosenBoardRules, defaultBoard } from './reward-board-model';
+import { buildRewardTiles, chosenBoardRules, defaultBoard, portraitSize } from './reward-board-model';
 import { wikilyArtwork } from './wikily-artwork';
 import './overlay-builder.css';
 
@@ -37,6 +37,9 @@ export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules
   const style = selected.style;
   const isBoard = style.mode === 'board';
   const board = selected.board ?? defaultBoard;
+  const isPortrait = isBoard && Boolean(board.portrait?.enabled);
+  const width = isPortrait ? portraitSize.width : 1920;
+  const height = isPortrait ? portraitSize.height : 1080;
   const page = board.pages.find(entry => entry.id === boardPageId) ?? board.pages[0];
   const pageRules = isBoard ? board.pages.map(entry => ({ ...entry, chosen: chosenBoardRules(rules, entry) })) : [];
   const chosen = pageRules.find(entry => entry.id === page.id)?.chosen ?? [];
@@ -51,7 +54,8 @@ export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules
   }));
   const pages = allPages.filter(entry => entry.tiles.length).map(({ seconds, tiles }) => ({ seconds, tiles }));
   const missingArtwork = giftCount - pages.flatMap(entry => entry.tiles).filter(tile => tile.giftImage).length;
-  const grid = { position: style.position, scale: style.scale, columns: board.columns };
+  const grid = { position: style.position, scale: style.scale, columns: isPortrait ? 2 : board.columns,
+    ...(isPortrait && { portraitMargins: board.portrait?.margins }) };
   const scene = { ...grid, tiles: allPages.find(entry => entry.id === page.id)?.tiles ?? [] };
   const slots = Math.max(0, ...pages.map(entry => entry.tiles.length));
   let source = '';
@@ -141,9 +145,9 @@ export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules
         <section className="panel min-w-0 p-4 sm:p-5" aria-labelledby="overlay-preview-title">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold text-white" id="overlay-preview-title">Preview</h2>
-            <span className="text-xs tabular-nums text-slate-400">1920 × 1080</span>
+            <span className="text-xs tabular-nums text-slate-400">{width} × {height}</span>
           </div>
-          <div className="overlay-editor-canvas">
+          <div className="overlay-editor-canvas" data-layout={isPortrait ? 'portrait' : undefined}>
             {isBoard ? <RewardBoardScene board={scene} slots={slots} /> :
               <OverlayScene key={trial?.key ?? 'banner'} style={style} event={trial ? sampleEvents[trial.event] : undefined} />}
             {isBoard && !chosen.length && <p className="absolute inset-0 grid place-items-center p-4 text-center text-sm text-slate-200">Choose a reward rule for this page.</p>}
@@ -170,7 +174,7 @@ export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules
 
         <section className="panel p-4 sm:p-5" aria-labelledby="overlay-source-title">
           <h2 className="font-semibold text-white" id="overlay-source-title">OBS browser source</h2>
-          <p className="mt-2 text-sm text-slate-300">Add a Browser source in OBS, paste this URL, and set Width to 1920 and Height to 1080. Copy again after editing.</p>
+          <p className="mt-2 text-sm text-slate-300">Add a Browser source in OBS, paste this URL, and set Width to {width} and Height to {height}. Copy again after editing.</p>
           {style.mode === 'alert' && <p className="mt-2 text-sm text-slate-300">Event alerts are preview-only in this build. Use the test source to try an alert in OBS.</p>}
           {pages.length > 1 && !loadingArtwork && !source && <p role="status" className="mt-2 text-sm text-slate-300">
             This board is too large for one OBS URL. Remove a few tiles or split it into two overlays.
@@ -212,11 +216,11 @@ export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules
               else setTrial(undefined);
             }}><option value="board">Reward board</option><option value="banner">Banner</option><option value="alert">Event alert</option></select>
           </label>
-          <label className="min-w-0 text-sm text-slate-300">Position
+          {!isPortrait && <label className="min-w-0 text-sm text-slate-300">Position
             <select className="field mt-1" aria-label="Position" value={style.position} onChange={event => updateStyle({ position: event.target.value as OverlayStyle['position'] })}>
               {Object.entries(positions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </select>
-          </label>
+          </label>}
         </div>
         {isBoard ? <RewardBoardControls key={selected.id} rules={rules} chosen={chosen} board={board} page={page} selectPage={setBoardPageId}
           change={board => updateProject({ board })} openRules={openRules} /> : style.mode === 'banner' ? <>

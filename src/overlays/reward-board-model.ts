@@ -4,6 +4,12 @@ import { wikilyImageUrl } from './wikily-image-url.ts';
 export const boardLimit = 10;
 export const boardPageLimit = 10;
 export const pageDuration = { min: 2, max: 60, initial: 10 };
+export const portraitSize = { width: 1080, height: 1920 };
+export const portraitEdges = ['left', 'right', 'top', 'bottom'] as const;
+type PortraitEdge = typeof portraitEdges[number];
+export type PortraitMargins = Record<PortraitEdge, number>;
+export const defaultPortraitMargins: PortraitMargins = { left: 32, right: 32, top: 64, bottom: 64 };
+export const portraitMarginLimits: PortraitMargins = { left: 200, right: 200, top: 360, bottom: 360 };
 export const boardTones = { ember: 'Ember', rose: 'Pink', violet: 'Violet', blue: 'Blue', lime: 'Lime', gold: 'Gold' };
 export type BoardTone = keyof typeof boardTones;
 export const tileSliders = [
@@ -15,7 +21,8 @@ export const tileSliders = [
 type TileLayout = Partial<Record<typeof tileSliders[number]['key'], number>> & { showGiftName?: boolean };
 export type TileSettings = { id: string; artwork: string; tone?: BoardTone; useWikily?: boolean; wikilyUrl?: string; layout?: TileLayout };
 export type BoardPageSettings = { id: string; ruleIds: string[] | null; seconds: number };
-export type BoardSettings = { columns: number; pages: BoardPageSettings[]; tiles: TileSettings[]; preferWikily?: boolean };
+export type BoardSettings = { columns: number; pages: BoardPageSettings[]; tiles: TileSettings[]; preferWikily?: boolean;
+  portrait?: { enabled: boolean; margins: PortraitMargins } };
 export type RewardTile = { trigger: string; badge: string; giftImage?: string; artwork: string; rewardImage?: string;
   title: string; detail: string; quantity?: number; tone: BoardTone; layout?: TileLayout };
 export const defaultBoard: BoardSettings = { columns: 5, pages: [{ id: 'first-page', ruleIds: null, seconds: pageDuration.initial }], tiles: [] };
@@ -66,6 +73,18 @@ export function validPageDuration(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= pageDuration.min && value <= pageDuration.max;
 }
 
+export function parsePortraitMargins(value: unknown): PortraitMargins | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const fields = value as Record<string, unknown>;
+  const margins = { ...defaultPortraitMargins };
+  for (const edge of portraitEdges) {
+    const margin = fields[edge];
+    if (typeof margin !== 'number' || !Number.isInteger(margin) || margin < 0 || margin > portraitMarginLimits[edge]) return null;
+    margins[edge] = margin;
+  }
+  return margins;
+}
+
 function parseBoardPage(value: unknown): BoardPageSettings | null {
   if (!value || typeof value !== 'object') return null;
   const { id, ruleIds, seconds } = value as Record<string, unknown>;
@@ -77,9 +96,17 @@ function parseBoardPage(value: unknown): BoardPageSettings | null {
 
 export function parseBoardSettings(value: unknown): BoardSettings | null {
   if (!value || typeof value !== 'object') return null;
-  const { columns, ruleIds, pages: storedPages, tiles, preferWikily } = value as Record<string, unknown>;
+  const { columns, ruleIds, pages: storedPages, tiles, preferWikily, portrait: storedPortrait } = value as Record<string, unknown>;
   if (typeof columns !== 'number' || ![2, 3, 4, 5].includes(columns) || !Array.isArray(tiles) || tiles.length > boardLimit * boardPageLimit ||
       (preferWikily !== undefined && typeof preferWikily !== 'boolean')) return null;
+  let portrait: BoardSettings['portrait'];
+  if (storedPortrait !== undefined) {
+    if (!storedPortrait || typeof storedPortrait !== 'object') return null;
+    const { enabled, margins: rawMargins } = storedPortrait as Record<string, unknown>;
+    const margins = parsePortraitMargins(rawMargins);
+    if (typeof enabled !== 'boolean' || !margins) return null;
+    portrait = { enabled, margins };
+  }
   const pages: BoardPageSettings[] = [];
   const pageIds = new Set<string>();
   const rawPages = storedPages === undefined ? [{ ...defaultBoard.pages[0], ruleIds }] : storedPages;
@@ -100,7 +127,7 @@ export function parseBoardSettings(value: unknown): BoardSettings | null {
     checkedTiles.push({ id: row.id, artwork: row.artwork, tone: row.tone, useWikily: row.useWikily, wikilyUrl: row.wikilyUrl,
       ...(Object.keys(layout).length && { layout }) });
   }
-  return { columns, pages, tiles: checkedTiles, preferWikily };
+  return { columns, pages, tiles: checkedTiles, preferWikily, ...(portrait && { portrait }) };
 }
 
 export function chosenBoardRules(rules: OverlayRule[], page: BoardPageSettings) {

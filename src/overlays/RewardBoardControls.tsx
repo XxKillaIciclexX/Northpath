@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { OverlayRule } from '../../companion/src/App';
-import { boardLimit, boardPageLimit, boardTones, chosenBoardRules, pageDuration, tileSliders, usesWikily,
+import { boardLimit, boardPageLimit, boardTones, chosenBoardRules, defaultPortraitMargins, pageDuration, portraitEdges,
+  portraitMarginLimits, tileSliders, usesWikily,
   type BoardPageSettings, type BoardSettings, type BoardTone, type TileSettings } from './reward-board-model';
 import { wikilyArtwork } from './wikily-artwork';
 import { wikilyImageUrl } from './wikily-image-url';
@@ -17,6 +18,7 @@ export default function RewardBoardControls({ rules, chosen, board, page, select
   const layout = settings?.layout;
   const wiki = tile && wikilyArtwork(tile.reward, tile.catalogId);
   const imageText = settings?.wikilyUrl?.trim();
+  const margins = board.portrait?.margins ?? defaultPortraitMargins;
 
   function updatePage(patch: Partial<BoardPageSettings>) {
     change({ ...board, pages: board.pages.map(entry => entry.id === page.id ? { ...entry, ...patch } : entry) });
@@ -51,11 +53,33 @@ export default function RewardBoardControls({ rules, chosen, board, page, select
   }
 
   return <div className="space-y-4">
-    <label className="block text-sm text-slate-300">Columns
+    <label className="block text-sm text-slate-300">Board layout
+      <select className="field mt-1" value={board.portrait?.enabled ? 'portrait' : 'landscape'} onChange={event =>
+        change({ ...board, portrait: { enabled: event.currentTarget.value === 'portrait', margins } })}>
+        <option value="landscape">Landscape grid</option>
+        <option value="portrait">Portrait side screen</option>
+      </select>
+    </label>
+    {board.portrait?.enabled ? <fieldset>
+      <legend className="mb-2 text-sm text-slate-300">Canvas margins</legend>
+      <div className="grid grid-cols-2 gap-3">
+        {portraitEdges.map(edge => {
+          const label = `${edge[0].toUpperCase()}${edge.slice(1)} margin`;
+          return <label key={edge} className="min-w-0 text-sm text-slate-300">
+            <span className="flex flex-wrap items-baseline justify-between gap-x-2">{label}
+              <span className="tabular-nums text-cyan-200">{margins[edge]} px</span>
+            </span>
+            <input className="mt-1 block w-full accent-cyan-400" type="range" aria-label={label} aria-valuetext={`${margins[edge]} pixels`}
+              min={0} max={portraitMarginLimits[edge]} value={margins[edge]} onChange={event =>
+                change({ ...board, portrait: { enabled: true, margins: { ...margins, [edge]: event.currentTarget.valueAsNumber } } })} />
+          </label>;
+        })}
+      </div>
+    </fieldset> : <label className="block text-sm text-slate-300">Columns
       <select aria-label="Board columns" className="field mt-1" value={board.columns} onChange={event => change({ ...board, columns: Number(event.target.value) })}>
         {[2, 3, 4, 5].map(columns => <option key={columns} value={columns}>{columns}</option>)}
       </select>
-    </label>
+    </label>}
     <label className="flex items-start gap-2 text-sm text-slate-300">
       <input type="checkbox" className="mt-1 accent-cyan-400" checked={Boolean(board.preferWikily)}
         onChange={event => change({ ...board, preferWikily: event.target.checked })} />

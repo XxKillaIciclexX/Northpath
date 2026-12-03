@@ -10,6 +10,18 @@
   list-style: none;
   font-family: system-ui, 'Segoe UI', sans-serif;
 }
+.reward-board-stage[data-layout='portrait'] .stream-overlay-anchor { inset: 0; }
+.reward-board-stage[data-layout='portrait'] .reward-board {
+  --tile-width: min(
+    calc(17cqw * var(--board-scale)),
+    calc((100cqw - var(--portrait-left) - var(--portrait-right)) * .28),
+    calc((100cqh - var(--portrait-top) - var(--portrait-bottom)) / (var(--board-rows) * 1.2))
+  );
+  position: absolute;
+  inset: var(--portrait-top) var(--portrait-right) var(--portrait-bottom) var(--portrait-left);
+  justify-content: space-between;
+  align-content: space-between;
+}
 .reward-tile {
   --tile-light: #ff9929;
   --tile-main: #f44925;
@@ -106,6 +118,35 @@
   height: calc(3.05em * var(--gift-scale, 1));
   object-fit: contain;
   filter: drop-shadow(.08em .12em .12em #0009);
+}
+.reward-board-stage[data-layout='portrait'] .reward-tile-gift-image {
+  top: max(-.78em, calc(.1em - var(--portrait-top)));
+}
+.reward-board-stage[data-layout='portrait'] .reward-tile-badge {
+  top: max(-.28em, calc(.1em - var(--portrait-top)));
+}
+.reward-board-stage[data-layout='portrait'] .reward-tile:nth-child(even) .reward-tile-gift-image {
+  left: -.61em;
+  right: auto;
+}
+.reward-board-stage[data-layout='portrait'] .reward-tile:nth-child(even) .reward-tile-badge {
+  left: -.21em;
+  right: auto;
+}
+.reward-board-stage[data-layout='portrait'] .reward-tile[data-trigger-art='badge'] {
+  --trigger-art-clearance: calc(var(--tile-width) * .29);
+}
+.reward-board-stage[data-layout='portrait'] .reward-tile[data-trigger-art='gift'] {
+  --trigger-art-clearance: calc(var(--tile-width) * (.305 * var(--gift-scale, 1) - .02));
+}
+.reward-board-stage[data-layout='portrait'] .reward-tile-trigger {
+  box-sizing: border-box;
+  max-width: calc(100% - var(--trigger-art-clearance, .48em) - .48em);
+  margin-inline: .48em var(--trigger-art-clearance, .48em);
+}
+.reward-board-stage[data-layout='portrait'] .reward-tile:nth-child(even) .reward-tile-trigger {
+  align-self: flex-end;
+  margin-inline: var(--trigger-art-clearance, .48em) .48em;
 }
 .reward-tile-caption {
   display: grid;

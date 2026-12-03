@@ -7,6 +7,11 @@
   background-image: conic-gradient(#111f32 25%, transparent 0 50%, #111f32 0 75%, transparent 0);
   background-size: 24px 24px;
 }
+.overlay-editor-canvas[data-layout='portrait'] {
+  width: min(100%, 21rem);
+  margin-inline: auto;
+  aspect-ratio: 9 / 16;
+}
 .overlay-template {
   display: grid;
   gap: 6px;
