@@ -57,7 +57,8 @@ export default defineConfig(({ mode }) => {
       throw new Error('Use an HTTPS origin or local HTTP origin for VITE_ICEPACK_RELAY_URL and configure Supabase.');
     }
   }
-  const accountOrigin = linkEnabled || relay || env.VITE_SUPABASE_COMPANION_DRAFTS_ENABLED === 'true' ? project?.origin : undefined;
+  const accountOrigin = linkEnabled || relay || env.VITE_SUPABASE_COMPANION_DRAFTS_ENABLED === 'true' ||
+    env.VITE_SUPABASE_OVERLAYS_ENABLED === 'true' ? project?.origin : undefined;
   const agentConfig = linkEnabled && project && configuredKeys.length ? {
     supabaseUrl: project.origin,
     publishableKey: env[configuredKeys[0]].trim(),

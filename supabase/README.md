@@ -206,3 +206,12 @@ Applying a rule takes a local recovery snapshot, checks that the approved websit
 4. If a change is blocked, use **Northpath website → Check sync status** in Operations Center to read the reason. Resolve the reported rule or Kit issue and save again. Use **Disable account sync** to pause automatic application.
 
 Companion checks which changes the installed engine can execute, backs up the prior configuration, and verifies the files the engine loaded. The desktop keeps its applied revision and recovery information across restarts.
+
+## Enable account overlays and permanent OBS URLs
+
+1. Open **SQL Editor** in the existing Northpath Supabase project. Paste and run [the account overlays migration](migrations/20261203000100_add_companion_overlays.sql) once.
+2. Pull `development` into Bolt. Set `VITE_SUPABASE_OVERLAYS_ENABLED=true` alongside the existing Supabase URL and publishable key. Rebuild Preview, then publish the website when ready.
+3. In **Companion → Overlay Builder**, sign in and choose a Reward Board. Select **Save to account**, then sign in from a second browser and open the saved overlay. Confirm it has the same tiles and page settings.
+4. Select **Publish changes** and open the permanent URL in OBS or a signed-out browser. Edit a tile or page timer from the other signed-in browser and publish it. The open source should update on its next poll using the same URL. **Save to account** keeps draft edits private.
+
+Anyone with a permanent URL can view the published overlay. The public endpoint returns the published display data and its revision. Deleting the account overlay also removes its publication.

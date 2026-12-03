@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deflateRawSync } from 'node:zlib';
-import { getRewardBoardRotationUrl, getRewardBoardUrl, readOverlayHash, starterOverlay } from '../src/overlays/model.ts';
+import { getRewardBoardRotationUrl, getRewardBoardUrl, readOverlayHash, starterOverlay, starterRewardBoard } from '../src/overlays/model.ts';
+import { parseAccountOverlayDraft } from '../src/overlays/account-overlays.ts';
 import { buildRewardTiles, chosenBoardRules, defaultBoard, parseBoardSettings } from '../src/overlays/reward-board-model.ts';
 import { wikilyArtwork } from '../src/overlays/wikily-artwork.ts';
 import { wikilyImageUrl } from '../src/overlays/wikily-image-url.ts';
@@ -10,6 +11,22 @@ import wikilyIndex from '../src/overlays/wikily-reward-artwork.json' with { type
 
 const hash = (style, extra = {}) => '#' + new URLSearchParams({ v: '1', style: JSON.stringify(style), ...extra });
 const catalogArtwork = rule => wikilyArtwork(rule.reward, rule.catalogId).image;
+
+test('account overlay drafts retain only fields needed for cross-browser editing', () => {
+  const project = { ...starterRewardBoard, secret: 'ignore this', board: defaultBoard };
+  const rule = { id: 'rose', trigger: 'gift', triggerLabel: 'Rose', giftId: '5655',
+    reward: 'item', title: 'Stone', detail: '', quantity: 5, artworkHint: 'Stone', catalogId: 'Stone', command: 'ignore this' };
+  const draft = { version: 1, project, rules: [rule], region: 'US', privateField: 'ignore this' };
+  const parsed = parseAccountOverlayDraft(draft);
+  assert.equal(parsed.project.id, project.id);
+  assert.equal(parsed.region, 'US');
+  assert.equal(parsed.rules[0].giftId, '5655');
+  assert.equal(parsed.rules[0].catalogId, 'Stone');
+  assert.deepEqual(parsed.project.board.pages, defaultBoard.pages);
+  assert.ok(!JSON.stringify(parsed).includes('ignore this'));
+  assert.equal(parseAccountOverlayDraft({ ...draft, rules: [rule, rule] }), null);
+  assert.equal(parseAccountOverlayDraft({ ...draft, rules: [{ ...rule, giftId: 'invalid' }] }), null);
+});
 
 test('the browser source preserves text and ignores fields outside its versioned format', () => {
   const style = { ...starterOverlay.style, title: 'The North Pack 🎮 #1', subtitle: 'ARK & friends', token: 'discard me' };

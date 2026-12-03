@@ -29,6 +29,7 @@ type RewardBoardGrid = { position: OverlayStyle['position']; scale: number; colu
 export type RewardBoard = RewardBoardGrid & { tiles: RewardTile[] };
 export type RewardBoardRotation = RewardBoardGrid & { pages: { seconds: number; tiles: RewardTile[] }[] };
 export type SampleEvent = keyof typeof sampleEvents;
+export const overlayProjectLimit = 30;
 const exampleStyle: OverlayStyle = {
   template: 'frost', position: 'bottom-left', motion: 'slide', mode: 'banner', title: 'The Ice Pack', subtitle: 'ARK: Survival Ascended',
   alertTitle: '', alertSubtitle: '', accent: templates.frost.accent, color: '#f8fafc', opacity: 92, scale: 100, duration: 5,
@@ -62,15 +63,11 @@ export function loadOverlayProjects(storageKey: string): OverlayProject[] {
     const stored: OverlayProject[] = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
     const ids = new Set<string>();
     if (Array.isArray(stored)) {
-      const projects = stored.slice(0, 30).flatMap(entry => {
-        if (typeof entry?.id !== 'string' || ids.has(entry.id) || typeof entry.name !== 'string' || entry.name.length > 48) return [];
-        const style = parseOverlayStyle(entry.style);
-        if (!style) return [];
-        ids.add(entry.id);
-        const board = parseBoardSettings(entry.board) ?? undefined;
-        const sourceRevision = typeof entry.sourceRevision === 'string' && revisionPattern.test(entry.sourceRevision)
-          ? entry.sourceRevision : undefined;
-        return [{ id: entry.id, name: entry.name, style, board, sourceRevision }];
+      const projects = stored.slice(0, overlayProjectLimit).flatMap(entry => {
+        const project = parseOverlayProject(entry);
+        if (!project || ids.has(project.id)) return [];
+        ids.add(project.id);
+        return [project];
       });
       if (projects.length) return projects;
     }
@@ -78,11 +75,33 @@ export function loadOverlayProjects(storageKey: string): OverlayProject[] {
   return [starterRewardBoard];
 }
 
+export function parseOverlayProject(value: unknown): OverlayProject | null {
+  if (!value || typeof value !== 'object') return null;
+  const entry = value as Record<string, unknown>;
+  if (typeof entry.id !== 'string' || !entry.id || entry.id.length > 160 ||
+      typeof entry.name !== 'string' || entry.name.length > 48) return null;
+  const style = parseOverlayStyle(entry.style);
+  if (!style) return null;
+  const board = parseBoardSettings(entry.board) ?? undefined;
+  const sourceRevision = isOverlayUUID(entry.sourceRevision) ? entry.sourceRevision : undefined;
+  return { id: entry.id, name: entry.name, style, board, sourceRevision };
+}
+
+export function isOverlayUUID(value: unknown): value is string {
+  return typeof value === 'string' && revisionPattern.test(value);
+}
+
 function createSourceUrl(origin: string, revision?: string) {
   const url = new URL('/overlay/', origin);
   // A new query string loads a new document while the fragment keeps the overlay settings.
   if (revision) url.searchParams.set('rev', revision);
   return url;
+}
+
+export function getPublishedOverlayUrl(id: string, revision?: string) {
+  const url = createSourceUrl(window.location.origin, revision);
+  url.hash = new URLSearchParams({ published: id }).toString();
+  return url.href;
 }
 
 export function getOverlayUrl(style: OverlayStyle, sample?: SampleEvent, revision?: string) {

@@ -19,8 +19,9 @@ type DraftOperation = 'load' | 'save';
 type DraftSync = { enabled?: boolean; online?: boolean; revision?: string; state?: 'pending' | 'applied' | 'blocked' | null };
 const accountDraftsEnabled = import.meta.env.VITE_SUPABASE_COMPANION_DRAFTS_ENABLED === 'true';
 const websiteLinkEnabled = import.meta.env.VITE_SUPABASE_COMPANION_LINK_ENABLED === 'true';
+const accountOverlaysEnabled = import.meta.env.VITE_SUPABASE_OVERLAYS_ENABLED === 'true';
 const relayUrl = import.meta.env.VITE_ICEPACK_RELAY_URL?.trim();
-const accountWorkspaceEnabled = websiteLinkEnabled || accountDraftsEnabled || Boolean(relayUrl);
+const accountWorkspaceEnabled = websiteLinkEnabled || accountDraftsEnabled || accountOverlaysEnabled || Boolean(relayUrl);
 const conflictMessage = 'The saved draft changed during this save. Load the latest draft before trying again.';
 
 function accountCopy({ rules, kits }: AccountDraft): AccountDraft {
@@ -154,7 +155,8 @@ function AccountWorkspace({ client }: { client: Client }) {
   const giftCatalog = token && relayUrl ? loadGiftCatalog : undefined;
   return <App key={session?.user.id ?? 'guest'} accountId={session?.user.id} accountControl={<WebsiteAccount />}
     renderOverlays={(rules, openRules, region) => <Suspense fallback={overlayLoading}>
-      <OverlayBuilder workspaceId={session?.user.id} rules={rules} openRules={openRules} region={region} loadGiftCatalog={giftCatalog} />
+      <OverlayBuilder workspaceId={session?.user.id} rules={rules} openRules={openRules} region={region} loadGiftCatalog={giftCatalog}
+        accountClient={accountOverlaysEnabled && session ? client : undefined} accountOverlaysEnabled={accountOverlaysEnabled} />
     </Suspense>}
     loadGiftCatalog={giftCatalog}
     renderConnections={openPage => session && websiteLinkEnabled
