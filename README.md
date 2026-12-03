@@ -34,9 +34,9 @@ The [relay guide](relay/README.md) covers server registration, access approval, 
 
 ## OBS overlay builder
 
-Open **Companion → Overlay builder**. Create a design, pick a template, and adjust the text, position, size, and colors. The checkerboard represents transparency. Use **Play sample** to preview a gift, likes, follower, or Super Fan alert. Designs save in the current browser workspace.
+Open **Companion → Overlay builder** and choose **Reward board** under **Display**. It reads enabled Reward Rules from your browser workspace. Load your account draft under **Settings** if you want to show your account's saved rules. Select up to ten tiles. Each tile pairs a TikTok trigger with its ARK reward and shows details such as quantity, dinosaur level, or effect duration. Choose the number of columns, board position, and tile colors or emoji. The checkerboard represents transparency. Designs save in the current browser workspace.
 
-For an always-visible banner, choose **Banner** and select **Copy OBS URL**. In OBS, add a **Browser** source, paste the URL, and set Width to `1920` and Height to `1080`. After editing, copy the updated URL into OBS. For an alert sample, use **Open test source** and paste that tab's URL into OBS. The sample clears when its duration ends. Live TikFinity and ARK events are a separate integration.
+Select **Copy OBS URL** for a board or banner. In OBS, add a **Browser** source, paste the URL, and set Width to `1920` and Height to `1080`. The board stays on screen. After editing a design or its rules, copy the updated URL into OBS. For event alerts, use **Play sample** in the editor or **Open test source** for a timed sample in OBS.
 
 ## Windows streamer setup
 

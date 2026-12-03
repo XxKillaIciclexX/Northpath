@@ -1,7 +1,11 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Copy, ExternalLink, Play, Plus, Trash2 } from 'lucide-react';
+import type { OverlayRule } from '../../companion/src/App';
 import OverlayScene from './OverlayScene';
-import { getOverlayUrl, loadOverlayProjects, motions, positions, sampleEvents, starterOverlay, templates, type OverlayProject, type OverlayStyle, type SampleEvent } from './model';
+import RewardBoardControls from './RewardBoardControls';
+import RewardBoardScene from './RewardBoardScene';
+import { getOverlayUrl, getRewardBoardUrl, loadOverlayProjects, motions, positions, sampleEvents, starterRewardBoard, templates, type OverlayProject, type OverlayStyle, type SampleEvent } from './model';
+import { buildRewardTiles, chosenBoardRules, defaultBoard } from './reward-board-model';
 import './overlay-builder.css';
 
 const projectLimit = 30;
@@ -12,7 +16,9 @@ const sliderFields = [
   { key: 'duration', label: 'Alert duration', min: 2, max: 15, suffix: ' s' },
 ] as const;
 
-export default function OverlayBuilder({ workspaceId = 'guest' }: { workspaceId?: string }) {
+export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules }: {
+  workspaceId?: string; rules: OverlayRule[]; openRules: () => void;
+}) {
   const storageKey = `northpath.icepack.overlays.v1.${workspaceId}`;
   const [projects, setProjects] = useState(() => loadOverlayProjects(storageKey));
   const [selectedId, setSelectedId] = useState(() => projects[0].id);
@@ -22,7 +28,11 @@ export default function OverlayBuilder({ workspaceId = 'guest' }: { workspaceId?
   const [saveError, setSaveError] = useState(false);
   const selected = projects.find(project => project.id === selectedId) ?? projects[0];
   const style = selected.style;
-  const source = getOverlayUrl(style);
+  const isBoard = style.mode === 'board';
+  const board = selected.board ?? defaultBoard;
+  const chosen = isBoard ? chosenBoardRules(rules, board) : [];
+  const scene = { position: style.position, scale: style.scale, columns: board.columns, tiles: buildRewardTiles(chosen, board) };
+  const source = isBoard ? (chosen.length ? getRewardBoardUrl(scene) : '') : getOverlayUrl(style);
 
   useEffect(() => {
     try { localStorage.setItem(storageKey, JSON.stringify(projects)); }
@@ -42,7 +52,7 @@ export default function OverlayBuilder({ workspaceId = 'guest' }: { workspaceId?
 
   function addOverlay() {
     const id = crypto.randomUUID();
-    setProjects(current => [...current, { id, name: 'Untitled overlay', style: { ...starterOverlay.style } }]);
+    setProjects(current => [...current, { id, name: 'Untitled overlay', style: { ...starterRewardBoard.style } }]);
     setSelectedId(id);
     setTrial(undefined);
     setMessage('');
@@ -94,16 +104,19 @@ export default function OverlayBuilder({ workspaceId = 'guest' }: { workspaceId?
             <span className="text-xs tabular-nums text-slate-400">1920 × 1080</span>
           </div>
           <div className="overlay-editor-canvas">
-            <OverlayScene key={trial?.key ?? 'banner'} style={style} event={trial ? sampleEvents[trial.event] : undefined} />
+            {isBoard ? <RewardBoardScene board={scene} /> :
+              <OverlayScene key={trial?.key ?? 'banner'} style={style} event={trial ? sampleEvents[trial.event] : undefined} />}
+            {isBoard && !chosen.length && <p className="absolute inset-0 grid place-items-center p-4 text-center text-sm text-slate-200">Choose a reward rule to start your board.</p>}
           </div>
-          <div className="mt-4 flex flex-wrap items-end gap-2">
+          {isBoard ? <p className="mt-3 text-sm text-slate-300">This board stays visible in OBS. Each tile shows an enabled trigger and its configured reward.</p>
+            : <div className="mt-4 flex flex-wrap items-end gap-2">
             <label className="text-sm text-slate-300">Sample event
               <select className="field mt-1" aria-label="Sample event" value={sample} onChange={event => setSample(event.target.value as SampleEvent)}>
                 {Object.entries(sampleEvents).map(([key, event]) => <option key={key} value={key}>{event.label}</option>)}
               </select>
             </label>
             <button type="button" className="btn btn-primary" onClick={() => play()}><Play size={15} /> Play sample</button>
-          </div>
+          </div>}
         </section>
 
         <section className="panel p-4 sm:p-5" aria-labelledby="overlay-source-title">
@@ -111,8 +124,10 @@ export default function OverlayBuilder({ workspaceId = 'guest' }: { workspaceId?
           <p className="mt-2 text-sm text-slate-300">Add a Browser source in OBS, paste this URL, and set Width to 1920 and Height to 1080. Copy again after editing.</p>
           {style.mode === 'alert' && <p className="mt-2 text-sm text-slate-300">Event alerts are preview-only in this build. Use the test source to try an alert in OBS.</p>}
           <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" className="btn btn-primary" onClick={() => void copySource()}><Copy size={16} /> Copy OBS URL</button>
-            <a className="btn btn-ghost" href={getOverlayUrl(style, sample)} target="_blank" rel="noreferrer"><ExternalLink size={15} /> Open test source</a>
+            <button type="button" className="btn btn-primary" disabled={!source} onClick={() => void copySource()}><Copy size={16} /> Copy OBS URL</button>
+            {source && <a className="btn btn-ghost" href={isBoard ? source : getOverlayUrl(style, sample)} target="_blank" rel="noreferrer">
+              <ExternalLink size={15} /> {isBoard ? 'Open board source' : 'Open test source'}
+            </a>}
           </div>
           <label className="mt-3 block text-sm text-slate-300">Browser source URL
             <input className="field mt-1 font-mono text-xs" value={source} readOnly onFocus={event => event.target.select()} />
@@ -126,7 +141,7 @@ export default function OverlayBuilder({ workspaceId = 'guest' }: { workspaceId?
         <label className="block text-sm text-slate-300">Overlay name
           <input className="field mt-1" value={selected.name} maxLength={48} onChange={event => updateProject({ name: event.target.value })} />
         </label>
-        <fieldset>
+        {!isBoard && <fieldset>
           <legend className="mb-2 text-sm text-slate-300">Template</legend>
           <div className="grid grid-cols-3 gap-2">
             {Object.entries(templates).map(([key, template]) => <button type="button" key={key} aria-pressed={style.template === key}
@@ -135,15 +150,15 @@ export default function OverlayBuilder({ workspaceId = 'guest' }: { workspaceId?
               <span className="overlay-template-swatch" aria-hidden="true" /><span>{template.label}</span>
             </button>)}
           </div>
-        </fieldset>
+        </fieldset>}
         <div className="grid grid-cols-2 gap-3">
           <label className="min-w-0 text-sm text-slate-300">Display
             <select className="field mt-1" aria-label="Display" value={style.mode} onChange={event => {
-              const mode = event.target.value === 'alert' ? 'alert' : 'banner';
+              const mode = event.target.value as OverlayStyle['mode'];
               updateStyle({ mode });
               if (mode === 'alert') play();
               else setTrial(undefined);
-            }}><option value="banner">Banner</option><option value="alert">Event alert</option></select>
+            }}><option value="board">Reward board</option><option value="banner">Banner</option><option value="alert">Event alert</option></select>
           </label>
           <label className="min-w-0 text-sm text-slate-300">Position
             <select className="field mt-1" aria-label="Position" value={style.position} onChange={event => updateStyle({ position: event.target.value as OverlayStyle['position'] })}>
@@ -151,7 +166,8 @@ export default function OverlayBuilder({ workspaceId = 'guest' }: { workspaceId?
             </select>
           </label>
         </div>
-        {style.mode === 'banner' ? <>
+        {isBoard ? <RewardBoardControls key={selected.id} rules={rules} chosen={chosen} board={board}
+          change={board => updateProject({ board })} openRules={openRules} /> : style.mode === 'banner' ? <>
           <label className="block text-sm text-slate-300">Title<input className="field mt-1" value={style.title} maxLength={70} onChange={event => updateStyle({ title: event.target.value })} /></label>
           <label className="block text-sm text-slate-300">Subtitle<input className="field mt-1" value={style.subtitle} maxLength={100} onChange={event => updateStyle({ subtitle: event.target.value })} /></label>
         </> : <>
@@ -164,17 +180,17 @@ export default function OverlayBuilder({ workspaceId = 'guest' }: { workspaceId?
               onChange={event => { updateStyle({ alertSubtitle: event.target.value }); if (!trial) play(); }} />
           </label>
         </>}
-        <div className="grid grid-cols-2 gap-3">
+        {!isBoard && <div className="grid grid-cols-2 gap-3">
           {colorFields.map(([field, label]) => <label key={field} className="min-w-0 text-sm text-slate-300">{label}
             <input className="field mt-1 !px-2" type="color" value={style[field]} onChange={event => updateStyle({ [field]: event.target.value })} />
           </label>)}
-        </div>
-        <label className="block text-sm text-slate-300">Alert animation
+        </div>}
+        {!isBoard && <label className="block text-sm text-slate-300">Alert animation
           <select className="field mt-1" aria-label="Alert animation" value={style.motion} onChange={event => updateStyle({ motion: event.target.value as OverlayStyle['motion'] })}>
             {Object.entries(motions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
-        </label>
-        {sliderFields.map(({ key, label, min, max, suffix }) => <label key={key} className="block text-sm text-slate-300">
+        </label>}
+        {sliderFields.filter(({ key }) => !isBoard || key === 'scale').map(({ key, label, min, max, suffix }) => <label key={key} className="block text-sm text-slate-300">
           <span className="flex items-center justify-between gap-2">{label}<span className="tabular-nums text-cyan-200">{style[key]}{suffix}</span></span>
           <input className="mt-2 block w-full accent-cyan-400" type="range" aria-label={label} min={min} max={max} value={style[key]}
             onChange={event => updateStyle({ [key]: Number(event.target.value) })} />

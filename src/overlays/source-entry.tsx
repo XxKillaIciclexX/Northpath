@@ -1,20 +1,23 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import OverlayScene from './OverlayScene';
+import RewardBoardScene from './RewardBoardScene';
 import { readOverlayHash, sampleEvents } from './model';
 
 function Source({ hash }: { hash: string }) {
   const configuration = readOverlayHash(hash);
-  const [testing, setTesting] = useState(Boolean(configuration?.sample));
-  const duration = configuration?.style.duration;
+  const style = configuration?.style;
+  const sample = configuration?.sample;
+  const [testing, setTesting] = useState(Boolean(sample));
+  const duration = style?.duration;
   useEffect(() => {
     if (duration === undefined || !testing) return;
     const timeout = window.setTimeout(() => setTesting(false), duration * 1000);
     return () => window.clearTimeout(timeout);
   }, [testing, duration]);
-  if (!configuration) return null;
-  const event = testing && configuration.sample ? sampleEvents[configuration.sample] : undefined;
-  return <OverlayScene style={configuration.style} event={event} />;
+  if (configuration?.board) return <RewardBoardScene board={configuration.board} />;
+  if (!style) return null;
+  return <OverlayScene style={style} event={testing && sample ? sampleEvents[sample] : undefined} />;
 }
 
 function OverlaySource() {

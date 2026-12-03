@@ -1,0 +1,66 @@
+import { useState } from 'react';
+import type { OverlayRule } from '../../companion/src/App';
+import { boardLimit, boardTones, type BoardSettings, type BoardTone, type TileSettings } from './reward-board-model';
+
+export default function RewardBoardControls({ rules, chosen, board, change, openRules }: {
+  rules: OverlayRule[]; chosen: OverlayRule[]; board: BoardSettings; change: (board: BoardSettings) => void; openRules: () => void;
+}) {
+  const [editing, setEditing] = useState('');
+  const selectedIds = chosen.map(rule => rule.id);
+  const chosenIds = new Set(selectedIds);
+  const tile = chosen.find(rule => rule.id === editing) ?? chosen[0];
+  const settings = board.tiles.find(entry => entry.id === tile?.id);
+
+  function customize(id: string, patch: Partial<TileSettings>) {
+    const current = board.tiles.find(entry => entry.id === id) ?? { id, artwork: '' };
+    const stillAvailable = new Set(rules.map(rule => rule.id));
+    const other = board.tiles.filter(entry => entry.id !== id && stillAvailable.has(entry.id));
+    const next = { ...current, ...patch };
+    change({ ...board, tiles: next.tone || next.artwork.trim() ? [...other.slice(-99), next] : other });
+  }
+
+  return <div className="space-y-4">
+    <label className="block text-sm text-slate-300">Columns
+      <select aria-label="Board columns" className="field mt-1" value={board.columns} onChange={event => change({ ...board, columns: Number(event.target.value) })}>
+        {[2, 3, 4, 5].map(columns => <option key={columns} value={columns}>{columns}</option>)}
+      </select>
+    </label>
+    <fieldset>
+      <legend className="text-sm text-slate-300">Rules to display</legend>
+      {rules.length > 0 && <div className="mt-2 max-h-48 space-y-2 overflow-y-auto rounded-xl border border-slate-700 p-2">
+        {rules.map(rule => <label key={rule.id} className="flex items-start gap-2 text-sm leading-5 text-slate-200">
+          <input type="checkbox" className="mt-1 accent-cyan-400" checked={chosenIds.has(rule.id)}
+            disabled={selectedIds.length === boardLimit && !chosenIds.has(rule.id)} onChange={event => {
+              const ruleIds = event.target.checked ? [...selectedIds, rule.id] : selectedIds.filter(id => id !== rule.id);
+              change({ ...board, ruleIds });
+            }} />
+          <span className="min-w-0 break-words">{rule.triggerLabel} → {rule.title}</span>
+        </label>)}
+      </div>}
+      <p className="mt-2 text-xs text-slate-400">{rules.length ? `${selectedIds.length} of ${boardLimit} tiles shown.`
+        : 'Enable a rule with a configured reward. Gift rules also need a TikTok gift ID.'}</p>
+      <button type="button" className="mt-2 text-sm font-medium text-cyan-300 hover:underline" onClick={openRules}>Edit Reward Rules</button>
+    </fieldset>
+    {tile && <fieldset className="space-y-2 border-t border-slate-700 pt-3">
+      <legend className="sr-only">Customize a tile</legend>
+      <label className="block text-sm text-slate-300">Customize tile
+        <select aria-label="Customize tile" className="field mt-1" value={tile.id} onChange={event => setEditing(event.target.value)}>
+          {chosen.map(rule => <option key={rule.id} value={rule.id}>{rule.triggerLabel} → {rule.title}</option>)}
+        </select>
+      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="min-w-0 text-sm text-slate-300">Tile color
+          <select aria-label="Tile color" className="field mt-1" value={settings?.tone ?? ''}
+            onChange={event => customize(tile.id, { tone: event.target.value as BoardTone || undefined })}>
+            <option value="">Automatic</option>
+            {Object.entries(boardTones).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+        <label className="min-w-0 text-sm text-slate-300">Reward emoji
+          <input className="field mt-1" value={settings?.artwork ?? ''} maxLength={12} placeholder="Automatic"
+            onChange={event => customize(tile.id, { artwork: event.target.value })} />
+        </label>
+      </div>
+    </fieldset>}
+  </div>;
+}

@@ -1,3 +1,5 @@
+import { parseBoardSettings, parseRewardTiles, type BoardSettings, type RewardTile } from './reward-board-model.ts';
+
 export const templates = {
   frost: { label: 'Frosted card', accent: '#67e8f9' },
   arcade: { label: 'Arcade', accent: '#facc15' },
@@ -17,16 +19,19 @@ export const sampleEvents = {
 
 export type OverlayStyle = {
   template: keyof typeof templates; position: keyof typeof positions; motion: keyof typeof motions;
-  mode: 'banner' | 'alert'; title: string; subtitle: string; alertTitle: string; alertSubtitle: string; accent: string; color: string;
+  mode: 'banner' | 'alert' | 'board'; title: string; subtitle: string; alertTitle: string; alertSubtitle: string; accent: string; color: string;
   opacity: number; scale: number; duration: number;
 };
-export type OverlayProject = { id: string; name: string; style: OverlayStyle };
+export type OverlayProject = { id: string; name: string; style: OverlayStyle; board?: BoardSettings };
+export type RewardBoard = { position: OverlayStyle['position']; scale: number; columns: number; tiles: RewardTile[] };
 export type SampleEvent = keyof typeof sampleEvents;
 const exampleStyle: OverlayStyle = {
   template: 'frost', position: 'bottom-left', motion: 'slide', mode: 'banner', title: 'The Ice Pack', subtitle: 'ARK: Survival Ascended',
   alertTitle: '', alertSubtitle: '', accent: templates.frost.accent, color: '#f8fafc', opacity: 92, scale: 100, duration: 5,
 };
 export const starterOverlay: OverlayProject = { id: 'starter', name: 'Stream banner', style: exampleStyle };
+export const starterRewardBoard: OverlayProject = { id: 'starter-board', name: 'Reward board',
+  style: { ...exampleStyle, mode: 'board', position: 'center' } };
 
 const includesKey = <T extends object>(object: T, key: unknown): key is keyof T =>
   typeof key === 'string' && Object.prototype.hasOwnProperty.call(object, key);
@@ -39,7 +44,7 @@ export function parseOverlayStyle(value: unknown): OverlayStyle | null {
   const { template, position, motion, mode, title, subtitle, alertTitle = '', alertSubtitle = '',
     accent, color, opacity, scale, duration } = value as Record<string, unknown>;
   if (!includesKey(templates, template) || !includesKey(positions, position) || !includesKey(motions, motion) ||
-      (mode !== 'banner' && mode !== 'alert') || typeof title !== 'string' || title.length > 70 ||
+      (mode !== 'banner' && mode !== 'alert' && mode !== 'board') || typeof title !== 'string' || title.length > 70 ||
       typeof subtitle !== 'string' || subtitle.length > 100 || typeof alertTitle !== 'string' || alertTitle.length > 70 ||
       typeof alertSubtitle !== 'string' || alertSubtitle.length > 100 || typeof accent !== 'string' || !colorPattern.test(accent) ||
       typeof color !== 'string' || !colorPattern.test(color) || !boundedInteger(opacity, 0, 100) ||
@@ -57,12 +62,13 @@ export function loadOverlayProjects(storageKey: string): OverlayProject[] {
         const style = parseOverlayStyle(entry.style);
         if (!style) return [];
         ids.add(entry.id);
-        return [{ id: entry.id, name: entry.name, style }];
+        const board = parseBoardSettings(entry.board) ?? undefined;
+        return [{ id: entry.id, name: entry.name, style, board }];
       });
       if (projects.length) return projects;
     }
   } catch { /* Use the starter when no saved workspace can be read. */ }
-  return [starterOverlay];
+  return [starterRewardBoard];
 }
 
 export function getOverlayUrl(style: OverlayStyle, sample?: SampleEvent) {
@@ -71,13 +77,37 @@ export function getOverlayUrl(style: OverlayStyle, sample?: SampleEvent) {
   return url.href;
 }
 
+export function getRewardBoardUrl(board: RewardBoard) {
+  const url = new URL('/overlay/', window.location.origin);
+  const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(board))))
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  url.hash = new URLSearchParams({ v: '2', board: encoded }).toString();
+  return url.href;
+}
+
+function parseRewardBoard(value: unknown): RewardBoard | null {
+  if (!value || typeof value !== 'object') return null;
+  const { position, scale, columns, tiles } = value as Record<string, unknown>;
+  if (!includesKey(positions, position) || !boundedInteger(scale, 60, 150) || !boundedInteger(columns, 2, 5)) return null;
+  const checked = parseRewardTiles(tiles);
+  return checked ? { position, scale, columns, tiles: checked } : null;
+}
+
 export function readOverlayHash(hash: string) {
-  if (hash.length > 4096) return null;
+  if (hash.length > 10000) return null;
   const query = new URLSearchParams(hash.slice(1));
-  if (query.get('v') !== '1') return null;
+  const version = query.get('v');
   try {
+    if (version === '2') {
+      const encoded = query.get('board');
+      if (!encoded || !/^[A-Za-z0-9_-]+$/.test(encoded)) return null;
+      const bytes = Uint8Array.from(atob(encoded.replace(/-/g, '+').replace(/_/g, '/')), char => char.charCodeAt(0));
+      const board = parseRewardBoard(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
+      return board ? { board } : null;
+    }
+    if (version !== '1' || hash.length > 4096) return null;
     const style = parseOverlayStyle(JSON.parse(query.get('style') ?? 'null'));
     const sample = query.get('test');
-    return style ? { style, sample: includesKey(sampleEvents, sample) ? sample : null } : null;
+    return style && style.mode !== 'board' ? { style, sample: includesKey(sampleEvents, sample) ? sample : null } : null;
   } catch { return null; }
 }

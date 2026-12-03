@@ -1,0 +1,104 @@
+.reward-board-stage { container-type: size; }
+.reward-board {
+  --tile-width: min(calc(13.5cqw * var(--board-scale)), calc(84cqw / var(--board-columns)), calc(78cqh / var(--board-rows)));
+  display: grid;
+  grid-template-columns: repeat(var(--board-columns), var(--tile-width));
+  gap: calc(var(--tile-width) * .12);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  font-family: system-ui, 'Segoe UI', sans-serif;
+}
+.reward-tile {
+  --tile-light: #ff9929;
+  --tile-main: #f44925;
+  --tile-shadow: #872903;
+  --tile-ink: #261508;
+  position: relative;
+  width: var(--tile-width);
+  aspect-ratio: 1 / 1.08;
+  font-size: calc(var(--tile-width) * .1);
+  line-height: 1.12;
+  color: white;
+  isolation: isolate;
+}
+.reward-tile[data-tone='rose'] { --tile-light: #ff63bb; --tile-main: #e5106b; --tile-shadow: #850637; --tile-ink: #35071f; }
+.reward-tile[data-tone='violet'] { --tile-light: #c777ff; --tile-main: #671dfa; --tile-shadow: #350e94; --tile-ink: #210938; }
+.reward-tile[data-tone='blue'] { --tile-light: #56e0ff; --tile-main: #1363ee; --tile-shadow: #123083; --tile-ink: #081838; }
+.reward-tile[data-tone='lime'] { --tile-light: #c8ee46; --tile-main: #28a861; --tile-shadow: #065c49; --tile-ink: #082720; }
+.reward-tile[data-tone='gold'] { --tile-light: #fff16c; --tile-main: #f39a09; --tile-shadow: #9a5705; --tile-ink: #342107; }
+.reward-tile-face {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: .16em solid var(--tile-ink);
+  border-radius: 1.45em;
+  background: linear-gradient(140deg, var(--tile-light), var(--tile-main) 56%, var(--tile-shadow));
+  box-shadow: inset 0 .14em .14em #fff9, inset 0 -.23em .14em #0004, 0 .18em 0 #04070c, 0 .24em .38em #0007;
+}
+.reward-tile-face::before {
+  position: absolute;
+  content: '';
+  inset: .4em .4em 30%;
+  border-radius: 1em 1em 45% 23%;
+  background: linear-gradient(131deg, #fff7, transparent 59%), repeating-linear-gradient(130deg, #ffffff10, #ffffff10 11%, transparent 11%, transparent 23%);
+}
+.reward-tile-trigger {
+  display: block;
+  position: relative;
+  margin: .42em 1.6em 0 .48em;
+  padding: .26em .42em;
+  width: fit-content;
+  max-width: 80%;
+  border-radius: .45em;
+  background: #070916bd;
+  font-size: .72em;
+  font-weight: 850;
+  overflow-wrap: anywhere;
+  line-height: 1.1;
+}
+.reward-tile-badge, .reward-tile-art { font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', emoji; }
+.reward-tile-art {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  place-items: center;
+  padding: 0 .12em;
+  font-size: 4.9em;
+  line-height: 1;
+  filter: drop-shadow(0 .035em 0 #0c0817) drop-shadow(.025em .035em .055em #0009);
+}
+.reward-tile-badge {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: -.28em;
+  right: -.21em;
+  width: 1.34em;
+  height: 1.34em;
+  border: .085em solid var(--tile-ink);
+  border-radius: 50%;
+  background: #121226;
+  box-shadow: inset 0 .065em #ffffff5c, 0 .08em .18em #0009;
+  font-size: 1.85em;
+  line-height: 1;
+}
+.reward-tile-caption {
+  display: grid;
+  position: relative;
+  gap: .08em;
+  place-content: center;
+  min-height: 2.25em;
+  padding: .26em .37em .38em;
+  text-align: center;
+  background: linear-gradient(180deg, #120d28a8, #100d1cea);
+  border-top: .06em solid #fff5;
+}
+.reward-tile-title, .reward-tile-detail { display: block; overflow-wrap: anywhere; }
+.reward-tile-title { font-weight: 950; letter-spacing: -.035em; text-transform: uppercase; text-shadow: .065em .095em #070615; }
+.reward-tile-title strong { color: #fff49f; font-size: 1.14em; }
+.reward-tile-detail { font-size: .6em; font-weight: 750; color: #e0e5ff; }

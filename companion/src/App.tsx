@@ -36,6 +36,10 @@ type KitEntry = { id: string; action: Action };
 type Kit = { id: string; name: string; description: string; entries: KitEntry[] };
 type Config = { version: 1; rules: GiftRule[]; kits: Kit[]; serverName: string; playerId: string; preferredRegion: string };
 export type AccountDraft = Pick<Config, 'version' | 'rules' | 'kits'>;
+export type OverlayRule = {
+  id: string; trigger: Trigger; triggerLabel: string; reward: ActionType;
+  title: string; detail: string; quantity?: number; artworkHint: string;
+};
 export type AccountDraftPanelProps = {
   draft: AccountDraft;
   validateDraft: (value: unknown) => value is AccountDraft;
@@ -44,7 +48,7 @@ export type AccountDraftPanelProps = {
 type AppProps = {
   accountId?: string;
   accountControl?: ReactNode;
-  overlaysPanel?: ReactNode;
+  renderOverlays?: (rules: OverlayRule[], openRules: () => void) => ReactNode;
   renderConnections?: (openPage: (page: 'rules' | 'settings') => void) => ReactNode;
   loadGiftCatalog?: GiftCatalogLoader;
   renderAccountDrafts?: (props: AccountDraftPanelProps) => ReactNode;
@@ -162,16 +166,40 @@ function loadConfig(storageKey: string): Config {
   return initial;
 }
 const newId = () => crypto.randomUUID();
+const catalogAction = (a: Action) => entriesById[a.type === 'item' ? 'items' : 'dinosaurs'].get(a.catalogId);
 const displayAction = (a: Action, kits: Kit[]) => {
   if (a.type === 'effect') {
     const { label, detail } = describePlayerEffect(a.effectId ?? '', a.effectValue);
     return detail ? `${label} · ${detail}` : label;
   }
   if (a.type === 'kit') return `Kit · ${kits.find(k => k.id === a.kitId)?.name ?? 'Select a kit'}`;
-  const name = entriesById[a.type === 'item' ? 'items' : 'dinosaurs'].get(a.catalogId)?.name ?? a.catalogId;
+  const name = catalogAction(a)?.name ?? a.catalogId;
   if (a.type === 'item') return `${a.quantity} × ${name}${a.quality ? ` · quality ${a.quality}` : ''}`;
   return `${a.quantity} × ${name} · ${a.tamed ? 'Tamed · Base level' : 'Wild · Level'} ${a.level}`;
 };
+
+function rulesForOverlay({ rules, kits }: AccountDraft): OverlayRule[] {
+  return rules.filter(rule => rule.enabled).flatMap(rule => {
+    const action = rule.action;
+    const base = { id: rule.id, trigger: ruleTrigger(rule), triggerLabel: ruleLabel(rule), reward: action.type };
+    if (base.trigger === 'gift' && !/^[1-9]\d{0,19}$/.test(rule.giftId)) return [];
+    if (action.type === 'effect') {
+      try {
+        const { label, detail } = describePlayerEffect(action.effectId ?? '', action.effectValue);
+        return [{ ...base, title: label, detail, artworkHint: action.effectId ?? '' }];
+      } catch { return []; }
+    }
+    if (action.type === 'kit') {
+      const kit = kits.find(kit => kit.id === action.kitId);
+      return kit?.entries.length ? [{ ...base, title: kit.name || 'Kit', detail: `${kit.entries.length} rewards`, artworkHint: 'kit' }] : [];
+    }
+    const entry = catalogAction(action);
+    if (!entry) return [];
+    const detail = action.type === 'dinosaur' ? `${action.tamed ? 'Tamed · Base Lv.' : 'Wild · Lv.'} ${action.level}`
+      : action.quality ? `Quality ${action.quality}` : '';
+    return [{ ...base, title: entry.name, detail, quantity: action.quantity, artworkHint: `${entry.name} ${entry.category}` }];
+  });
+}
 
 const sections: { page: Page; label: string; icon: typeof LayoutDashboard }[] = [
   { page: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -260,15 +288,15 @@ function ActionEditor({ value, onChange, kits, allowKit = true }: { value: Actio
   </div>;
 }
 
-function App({ accountId, accountControl, overlaysPanel, renderConnections, loadGiftCatalog, renderAccountDrafts }: AppProps) {
+function App({ accountId, accountControl, renderOverlays, renderConnections, loadGiftCatalog, renderAccountDrafts }: AppProps) {
   const storageKey = accountId ? `${STORAGE_KEY}.account.${accountId}` : STORAGE_KEY;
   const [config, setConfig] = useState(() => loadConfig(storageKey));
   const [page, setPage] = useState<Page>(() => {
     if (!standalonePreview && window.location.hash === '#connections') return 'connections';
-    if (overlaysPanel && window.location.hash === '#overlays') return 'overlays';
+    if (renderOverlays && window.location.hash === '#overlays') return 'overlays';
     return 'overview';
   });
-  const availableSections = sections.filter(({ page }) => (page !== 'recovery' || localControlsEnabled) && (page !== 'overlays' || overlaysPanel));
+  const availableSections = sections.filter(({ page }) => (page !== 'recovery' || localControlsEnabled) && (page !== 'overlays' || renderOverlays));
   const [menuOpen, setMenuOpen] = useState(false);
   const [ruleOpen, setRuleOpen] = useState<string | null>(null);
   const [kitOpen, setKitOpen] = useState<string | null>(null);
@@ -648,9 +676,9 @@ function App({ accountId, accountControl, overlaysPanel, renderConnections, load
             </div>
           )}
         </>}
-        {page === 'overlays' && overlaysPanel && <>
-          <SectionTitle title="Overlay builder" subtitle="Design a banner or event alert for your OBS scene." />
-          {overlaysPanel}
+        {page === 'overlays' && renderOverlays && <>
+          <SectionTitle title="Overlay builder" subtitle="Show your TikTok triggers and ARK rewards in OBS." />
+          {renderOverlays(rulesForOverlay(config), () => { changePage('rules'); window.scrollTo(0, 0); })}
         </>}
         {!localServicesEnabled && page === 'connections' && <>
           <SectionTitle title="Connections" subtitle="Connect the Windows Companion to your Northpath account."/>

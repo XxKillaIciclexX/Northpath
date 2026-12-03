@@ -150,7 +150,7 @@ function AccountWorkspace({ client }: { client: Client }) {
 
   if (session === undefined) return <p role="status" className="p-8">Opening your Companion workspace…</p>;
   return <App key={session?.user.id ?? 'guest'} accountId={session?.user.id} accountControl={<WebsiteAccount />}
-    overlaysPanel={<OverlayBuilder workspaceId={session?.user.id} />}
+    renderOverlays={(rules, openRules) => <OverlayBuilder workspaceId={session?.user.id} rules={rules} openRules={openRules} />}
     loadGiftCatalog={token && relayUrl ? loadGiftCatalog : undefined}
     renderConnections={openPage => session && websiteLinkEnabled
       ? <StreamerConnections client={client} userId={session.user.id} token={session.access_token} relayUrl={relayUrl}
@@ -168,5 +168,6 @@ function AccountWorkspace({ client }: { client: Client }) {
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode>
-  {websiteAuth && accountWorkspaceEnabled ? <AccountWorkspace client={websiteAuth} /> : <App overlaysPanel={<OverlayBuilder />} />}
+  {websiteAuth && accountWorkspaceEnabled ? <AccountWorkspace client={websiteAuth} />
+    : <App renderOverlays={(rules, openRules) => <OverlayBuilder rules={rules} openRules={openRules} />} />}
 </StrictMode>);
