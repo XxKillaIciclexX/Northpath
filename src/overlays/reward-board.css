@@ -19,8 +19,10 @@
   );
   position: absolute;
   inset: var(--portrait-top) var(--portrait-right) var(--portrait-bottom) var(--portrait-left);
+  grid-auto-flow: column;
+  grid-template-rows: repeat(var(--portrait-rows), calc(var(--tile-width) * 1.08));
   justify-content: space-between;
-  align-content: space-between;
+  align-content: start;
 }
 .reward-tile {
   --tile-light: #ff9929;
@@ -125,11 +127,11 @@
 .reward-board-stage[data-layout='portrait'] .reward-tile-badge {
   top: max(-.28em, calc(.1em - var(--portrait-top)));
 }
-.reward-board-stage[data-layout='portrait'] .reward-tile:nth-child(even) .reward-tile-gift-image {
+.reward-tile[data-portrait-side='right'] .reward-tile-gift-image {
   left: -.61em;
   right: auto;
 }
-.reward-board-stage[data-layout='portrait'] .reward-tile:nth-child(even) .reward-tile-badge {
+.reward-tile[data-portrait-side='right'] .reward-tile-badge {
   left: -.21em;
   right: auto;
 }
@@ -144,7 +146,7 @@
   max-width: calc(100% - var(--trigger-art-clearance, .48em) - .48em);
   margin-inline: .48em var(--trigger-art-clearance, .48em);
 }
-.reward-board-stage[data-layout='portrait'] .reward-tile:nth-child(even) .reward-tile-trigger {
+.reward-tile[data-portrait-side='right'] .reward-tile-trigger {
   align-self: flex-end;
   margin-inline: var(--trigger-art-clearance, .48em) .48em;
 }

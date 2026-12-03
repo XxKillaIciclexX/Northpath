@@ -16,9 +16,11 @@ export default function RewardBoardScene({ board, slots = board.tiles.length }: 
   if (!board.tiles.length) return null;
   const { portraitMargins } = board;
   const columns = portraitMargins ? 2 : Math.min(board.columns, slots);
+  const portraitRows = Math.ceil(board.tiles.length / 2);
   const grid = {
     '--board-columns': columns, '--board-rows': Math.ceil(slots / columns), '--board-scale': board.scale / 100,
     ...(portraitMargins && {
+      '--portrait-rows': portraitRows,
       '--portrait-left': `${portraitMargins.left * 100 / portraitSize.width}cqw`,
       '--portrait-right': `${portraitMargins.right * 100 / portraitSize.width}cqw`,
       '--portrait-top': `${portraitMargins.top * 100 / portraitSize.height}cqh`,
@@ -34,7 +36,8 @@ export default function RewardBoardScene({ board, slots = board.tiles.length }: 
             '--artwork-x': artworkX / 100, '--artwork-y': artworkY / 100,
             '--artwork-scale': artworkScale / 100, '--gift-scale': giftScale / 100,
           } as CSSProperties;
-          return <li className="reward-tile" data-tone={tile.tone} data-trigger-art={tile.giftImage ? 'gift' : tile.badge ? 'badge' : undefined}
+          return <li className="reward-tile" data-tone={tile.tone} data-portrait-side={portraitMargins && (index < portraitRows ? 'left' : 'right')}
+            data-trigger-art={tile.giftImage ? 'gift' : tile.badge ? 'badge' : undefined}
             key={index} style={layout}
             aria-label={showGiftName ? undefined : `${tile.trigger} → ${tile.title}`}>
             <div className="reward-tile-face">
