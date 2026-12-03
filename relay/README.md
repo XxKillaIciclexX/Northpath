@@ -204,8 +204,10 @@ To see why the most recent gift or like batch matched or was skipped, run this i
 
 ```powershell
 $state = Invoke-RestMethod 'http://127.0.0.1:3210/state'
-$state.tikfinityFeed | Format-List frames, gifts, likeBatches, lastGift, lastLike
-$state.hostedLive | Select-Object enabled, message
+$state.tikfinityFeed | Format-List frames, gifts, likeBatches, disconnects, lastGift, lastLike
+$state.hostedLive | Select-Object enabled, paused, message
 ```
 
 When connected with `frames` still at zero, check that TikFinity Desktop is connected to the active LIVE on the same PC. If a gift has no enabled hosted rule, compare its numeric gift ID with the saved Northpath rule. If a rule matched, check the hosted status and the owner's Delivery history. A 25-like rule shows progress toward 25 after each accepted batch and advances the counter for the next milestone when it reaches the threshold.
+
+To check recovery, start **Hosted Live Rewards**, then close TikFinity Desktop. Operations Center should show **Paused - waiting for TikFinity**. Open TikFinity Desktop again. Companion resumes the same reward session and retains its Likes progress. You can also click **Stop Live Rewards** during the pause to keep rewards off when TikFinity reconnects.

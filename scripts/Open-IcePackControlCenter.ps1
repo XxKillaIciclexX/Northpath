@@ -443,7 +443,9 @@ function Refresh-IcePackStatus {
         $targetLabel.ForeColor = $theme.Warning
     }
     $safeLabel.Text = 'Reward lanes: ' + $health.RewardState
-    $safeLabel.ForeColor = if ($health.RewardLanesOff -or $health.PreviewSafe) { $theme.Success } elseif ($health.LiveOrArmed) { $theme.Error } else { $theme.Warning }
+    $safeLabel.ForeColor = if ($health.HostedLivePaused) { $theme.Warning }
+        elseif ($health.RewardLanesOff -or $health.PreviewSafe) { $theme.Success }
+        elseif ($health.LiveOrArmed) { $theme.Error } else { $theme.Warning }
     $script:stopRules = $engineReady -and ($health.HostedLiveEnabled -or $health.CustomRulesMode -in @('preview', 'live'))
     Set-ActionToggle $liveButton $script:stopRules $startLiveText $stopLiveText
     $liveButton.Enabled = $bridgeActionsReady -and ($script:stopRules -or ($health.TargetLoaded -and -not $health.LiveOrArmed))

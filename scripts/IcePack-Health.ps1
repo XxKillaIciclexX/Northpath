@@ -67,6 +67,7 @@ function Get-IcePackHealth([switch]$Hosted, [switch]$SkipEngine, [switch]$SkipBr
     $knownModes = @('off','preview','live')
     $modesKnown = ($engineHealthy -and $customMode -cin $knownModes -and $experimentalMode -cin $knownModes)
     $hostedEnabled = $null -ne $hostedLive -and $hostedLive.enabled -eq $true
+    $hostedPaused = $hostedEnabled -and $giftSourceStatus -ne 'connected'
     $hostedBusy = $null -ne $hostedLive -and $hostedLive.busy -eq $true
     $simulatorEnabled = $null -ne $simulator -and $simulator.enabled -eq $true
     $simulatorBusy = $null -ne $simulator -and $simulator.busy -eq $true
@@ -74,6 +75,7 @@ function Get-IcePackHealth([switch]$Hosted, [switch]$SkipEngine, [switch]$SkipBr
     $safeForSetup = ($modesKnown -and -not $liveActive -and -not $hostedBusy -and -not $simulatorEnabled -and -not $simulatorBusy -and $customMode -eq 'off' -and $experimentalMode -eq 'off')
     $previewSafe = ($modesKnown -and -not $liveActive -and ($customMode -eq 'preview' -or $experimentalMode -eq 'preview'))
     $rewardState = if (-not $engineHealthy -or -not $modesKnown) { 'UNKNOWN' }
+      elseif ($hostedPaused) { 'PAUSED - WAITING FOR TIKFINITY' }
       elseif ($hostedEnabled) { 'LIVE VIA NORTHPATH' }
       elseif ($hostedBusy) { 'FINISHING HOSTED DELIVERY' }
       elseif ($simulatorEnabled) { 'TIKFINITY SIMULATOR' }
@@ -100,6 +102,7 @@ function Get-IcePackHealth([switch]$Hosted, [switch]$SkipEngine, [switch]$SkipBr
         GiftTestReady = ($null -ne $giftTest -and $giftTest.state -notin @('unavailable','armed','sending') -and $giftSource -eq 'tikfinity')
         GiftTestMessage = $(if ($null -ne $giftTest) { [string]$giftTest.message } else { '' })
         HostedLiveEnabled = $hostedEnabled
+        HostedLivePaused = [bool]$hostedPaused
         HostedLiveReady = ($null -ne $hostedLive -and $giftSourceStatus -eq 'connected' -and $safeForSetup)
         HostedLiveMessage = $(if ($null -ne $hostedLive) { [string]$hostedLive.message } else { '' })
         SimulatorEnabled = [bool]$simulatorEnabled
