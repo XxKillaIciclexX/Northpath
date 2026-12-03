@@ -24,7 +24,7 @@ export type OverlayStyle = {
   mode: 'banner' | 'alert' | 'board'; title: string; subtitle: string; alertTitle: string; alertSubtitle: string; accent: string; color: string;
   opacity: number; scale: number; duration: number;
 };
-export type OverlayProject = { id: string; name: string; style: OverlayStyle; board?: BoardSettings };
+export type OverlayProject = { id: string; name: string; style: OverlayStyle; board?: BoardSettings; sourceRevision?: string };
 type RewardBoardGrid = { position: OverlayStyle['position']; scale: number; columns: number; portraitMargins?: PortraitMargins };
 export type RewardBoard = RewardBoardGrid & { tiles: RewardTile[] };
 export type RewardBoardRotation = RewardBoardGrid & { pages: { seconds: number; tiles: RewardTile[] }[] };
@@ -40,6 +40,7 @@ export const starterRewardBoard: OverlayProject = { id: 'starter-board', name: '
 const includesKey = <T extends object>(object: T, key: unknown): key is keyof T =>
   typeof key === 'string' && Object.prototype.hasOwnProperty.call(object, key);
 const colorPattern = /^#[\da-f]{6}$/i;
+const revisionPattern = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const boundedInteger = (value: unknown, min: number, max: number): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
 
@@ -67,7 +68,9 @@ export function loadOverlayProjects(storageKey: string): OverlayProject[] {
         if (!style) return [];
         ids.add(entry.id);
         const board = parseBoardSettings(entry.board) ?? undefined;
-        return [{ id: entry.id, name: entry.name, style, board }];
+        const sourceRevision = typeof entry.sourceRevision === 'string' && revisionPattern.test(entry.sourceRevision)
+          ? entry.sourceRevision : undefined;
+        return [{ id: entry.id, name: entry.name, style, board, sourceRevision }];
       });
       if (projects.length) return projects;
     }
@@ -75,14 +78,21 @@ export function loadOverlayProjects(storageKey: string): OverlayProject[] {
   return [starterRewardBoard];
 }
 
-export function getOverlayUrl(style: OverlayStyle, sample?: SampleEvent) {
-  const url = new URL('/overlay/', window.location.origin);
+function createSourceUrl(origin: string, revision?: string) {
+  const url = new URL('/overlay/', origin);
+  // A new query string loads a new document while the fragment keeps the overlay settings.
+  if (revision) url.searchParams.set('rev', revision);
+  return url;
+}
+
+export function getOverlayUrl(style: OverlayStyle, sample?: SampleEvent, revision?: string) {
+  const url = createSourceUrl(window.location.origin, revision);
   url.hash = new URLSearchParams({ v: '1', style: JSON.stringify(style), ...(sample && { test: sample }) }).toString();
   return url.href;
 }
 
-export function getRewardBoardUrl(board: RewardBoard, origin = window.location.origin) {
-  const url = new URL('/overlay/', origin);
+export function getRewardBoardUrl(board: RewardBoard, origin = window.location.origin, revision?: string) {
+  const url = createSourceUrl(origin, revision);
   url.hash = new URLSearchParams({ v: '2', board: encodeBoardBytes(new TextEncoder().encode(JSON.stringify(board))) }).toString();
   return url.href;
 }
@@ -98,8 +108,8 @@ function encodeBoardBytes(bytes: Uint8Array) {
   return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-export function getRewardBoardRotationUrl(rotation: RewardBoardRotation, origin = window.location.origin) {
-  const url = new URL('/overlay/', origin);
+export function getRewardBoardRotationUrl(rotation: RewardBoardRotation, origin = window.location.origin, revision?: string) {
+  const url = createSourceUrl(origin, revision);
   const bytes = new TextEncoder().encode(JSON.stringify(rotation));
   if (bytes.length > rotationByteLimit) return '';
   url.hash = new URLSearchParams({ v: '3', board: encodeBoardBytes(deflateSync(bytes)) }).toString();

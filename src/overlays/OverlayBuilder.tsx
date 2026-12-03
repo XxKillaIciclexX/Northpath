@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useState, type CSSProperties } from 'react';
 import { Copy, ExternalLink, Play, Plus, Trash2 } from 'lucide-react';
 import type { OverlayRule } from '../../companion/src/App';
 import { hasGiftRegion, type GiftCatalogLoader } from '../../companion/src/GiftLibrary';
@@ -22,6 +22,7 @@ export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules
   workspaceId?: string; rules: OverlayRule[]; openRules: () => void; region: string; loadGiftCatalog?: GiftCatalogLoader;
 }) {
   const storageKey = `northpath.icepack.overlays.v1.${workspaceId}`;
+  const sourceInputId = useId();
   const [projects, setProjects] = useState(() => loadOverlayProjects(storageKey));
   const [selectedId, setSelectedId] = useState(() => projects[0].id);
   const [boardPageId, setBoardPageId] = useState('');
@@ -58,10 +59,14 @@ export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules
     ...(isPortrait && { portraitMargins: board.portrait?.margins }) };
   const scene = { ...grid, tiles: allPages.find(entry => entry.id === page.id)?.tiles ?? [] };
   const slots = Math.max(0, ...pages.map(entry => entry.tiles.length));
-  let source = '';
-  if (!isBoard) source = getOverlayUrl(style);
-  else if (!loadingArtwork && pages.length === 1) source = getRewardBoardUrl({ ...grid, tiles: pages[0].tiles });
-  else if (!loadingArtwork && pages.length > 1) source = getRewardBoardRotationUrl({ ...grid, pages });
+  function buildSource(revision?: string) {
+    if (!isBoard) return getOverlayUrl(style, undefined, revision);
+    if (loadingArtwork || !pages.length) return '';
+    if (pages.length === 1) return getRewardBoardUrl({ ...grid, tiles: pages[0].tiles }, undefined, revision);
+    return getRewardBoardRotationUrl({ ...grid, pages }, undefined, revision);
+  }
+
+  const source = buildSource(selected.sourceRevision);
 
   useEffect(() => {
     if (!lookupRegion || !loadGiftCatalog) return;
@@ -126,6 +131,16 @@ export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules
     } catch { setMessage('Select the browser source URL below and copy it.'); }
   }
 
+  function generateSource() {
+    const sourceRevision = crypto.randomUUID();
+    if (!buildSource(sourceRevision)) {
+      setMessage('This board is too large to generate a new URL. Remove a few tiles and try again.');
+      return;
+    }
+    updateProject({ sourceRevision });
+    setMessage('New URL generated. Copy it into your OBS Browser Source.');
+  }
+
   return <div className="space-y-5">
     <div className="flex flex-wrap items-end gap-3">
       <label className="block w-full max-w-xs text-sm text-slate-300">Saved overlays
@@ -157,13 +172,18 @@ export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules
         </div>}
         <div className="mt-4 flex flex-wrap gap-2">
           <button type="button" className="btn btn-primary" disabled={!source} onClick={() => void copySource()}><Copy size={16} /> Copy OBS URL</button>
-          {source && <a className="btn btn-ghost" href={isBoard ? source : getOverlayUrl(style, sample)} target="_blank" rel="noreferrer">
+          {source && <a className="btn btn-ghost" href={isBoard ? source : getOverlayUrl(style, sample, selected.sourceRevision)} target="_blank" rel="noreferrer">
             <ExternalLink size={15} /> {isBoard ? 'Open board source' : 'Open test source'}
           </a>}
         </div>
-        <label className="mt-3 block text-sm text-slate-300">Browser source URL
-          <input className="field mt-1 font-mono text-xs" value={source} readOnly onFocus={event => event.target.select()} />
-        </label>
+        <label className="mt-3 block text-sm text-slate-300" htmlFor={sourceInputId}>Browser source URL</label>
+        <div className="field mt-1 flex items-stretch gap-1 !p-1 focus-within:border-cyan-400">
+          <input id={sourceInputId} className="min-w-0 flex-1 bg-transparent px-2 font-mono text-xs focus-visible:outline-none"
+            value={source} readOnly onFocus={event => event.target.select()} />
+          <button type="button" className="btn btn-ghost shrink-0 !px-2.5 !py-1.5" disabled={!source} onClick={generateSource}>
+            Generate new URL
+          </button>
+        </div>
         {message && <p className="mt-3 text-sm text-emerald-200" role="status">{message}</p>}
       </section>
 

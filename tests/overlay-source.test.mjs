@@ -85,6 +85,29 @@ test('a compressed OBS URL preserves page order, individual durations and up to 
   assert.equal(readOverlayHash('#v=3&board=bad-data'), null);
 });
 
+test('generating a fresh browser source changes the request URL and preserves the overlay snapshot', () => {
+  const origin = 'https://northpath.ai';
+  const tiles = [{ trigger: 'Rose', badge: '', title: 'Stone', detail: '', artwork: '🪨', tone: 'ember' }];
+  const grid = { position: 'center', scale: 100, columns: 5 };
+  const board = { ...grid, tiles };
+  const rotation = { ...grid, pages: [{ seconds: 2, tiles }, { seconds: 6, tiles }] };
+  for (const makeUrl of [
+    revision => getRewardBoardUrl(board, origin, revision),
+    revision => getRewardBoardRotationUrl(rotation, origin, revision),
+  ]) {
+    const original = new URL(makeUrl());
+    const first = new URL(makeUrl('9ee180ec-1ddc-4725-ae87-9c8228e52ab7'));
+    const second = new URL(makeUrl('09cdf5bf-92b7-4092-abe3-252de58045a0'));
+    assert.equal(original.search, '');
+    assert.equal(first.pathname, original.pathname);
+    assert.equal(first.hash, original.hash);
+    assert.equal(second.hash, original.hash);
+    assert.match(first.search, /^\?rev=[\da-f-]+$/);
+    assert.notEqual(second.search, first.search);
+    assert.deepEqual(readOverlayHash(second.hash), readOverlayHash(original.hash));
+  }
+});
+
 test('portrait margins persist in projects and in both static and rotating OBS URLs', () => {
   const margins = { left: 0, right: 93, top: 65, bottom: 170 };
   const project = { ...defaultBoard, portrait: { enabled: true, margins } };
