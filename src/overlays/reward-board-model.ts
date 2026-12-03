@@ -5,7 +5,7 @@ export const boardTones = { ember: 'Ember', rose: 'Pink', violet: 'Violet', blue
 export type BoardTone = keyof typeof boardTones;
 export type TileSettings = { id: string; artwork: string; tone?: BoardTone };
 export type BoardSettings = { columns: number; ruleIds: string[] | null; tiles: TileSettings[] };
-export type RewardTile = { trigger: string; badge: string; artwork: string; title: string; detail: string; quantity?: number; tone: BoardTone };
+export type RewardTile = { trigger: string; badge: string; giftImage?: string; artwork: string; title: string; detail: string; quantity?: number; tone: BoardTone };
 export const defaultBoard: BoardSettings = { columns: 5, ruleIds: null, tiles: [] };
 const tones = Object.keys(boardTones) as BoardTone[];
 const playerIcons = new Map([
@@ -13,10 +13,6 @@ const playerIcons = new Map([
   ['force-sleep', '💤'], ['live-ping', '📍'], ['random-buff', '✨'], ['clear-inventory', '🗑️'],
 ]);
 const triggerBadges = { like: '❤️', follow: '⭐', 'super-fan': '👑' };
-const giftBadges: [RegExp, string][] = [
-  [/rose/i, '🌹'], [/heart|love/i, '🫶'], [/galaxy|universe/i, '🌌'], [/lion/i, '🦁'], [/doughnut|donut/i, '🍩'],
-  [/cap|hat/i, '🧢'], [/party|confetti/i, '🎉'], [/glove/i, '🥊'], [/perfume/i, '💝'], [/crown/i, '👑'],
-];
 const catalogArtwork: [RegExp, string][] = [
   [/\bdodo\b/i, '🦤'], [/\b(?:rex|giga|raptor|carcha)/i, '🦖'], [/\b(?:ptera|argentavis|quetzal|bird)/i, '🦅'],
   [/\b(?:stone|flint|obsidian|metal|ore)\b/i, '🪨'], [/\b(?:crystal|element|gems?)\b/i, '💎'], [/\b(?:wood|thatch)\b/i, '🪵'],
@@ -27,6 +23,15 @@ const catalogArtwork: [RegExp, string][] = [
 
 function validTone(value: unknown): value is BoardTone {
   return typeof value === 'string' && tones.some(tone => tone === value);
+}
+
+function tikTokGiftImage(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > 2048) return;
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' && /^p\d+-webcast\.tiktokcdn\.com$/.test(url.hostname) &&
+        !url.port && !url.username && !url.password && url.href.length <= 2048) return url.href;
+  } catch { /* The trigger text can still be shown. */ }
 }
 
 export function parseBoardSettings(value: unknown): BoardSettings | null {
@@ -49,15 +54,15 @@ export function chosenBoardRules(rules: OverlayRule[], settings: BoardSettings) 
   return rules.filter(rule => ids?.has(rule.id) ?? true).slice(0, boardLimit);
 }
 
-export function buildRewardTiles(rules: OverlayRule[], settings: BoardSettings): RewardTile[] {
+export function buildRewardTiles(rules: OverlayRule[], settings: BoardSettings, images?: ReadonlyMap<string, string>): RewardTile[] {
   const overrides = new Map(settings.tiles.map(tile => [tile.id, tile]));
   return rules.map((rule, index) => {
     const override = overrides.get(rule.id);
-    const badge = rule.trigger === 'gift' ? giftBadges.find(([pattern]) => pattern.test(rule.triggerLabel))?.[1] ?? '🎁'
-      : triggerBadges[rule.trigger];
+    const badge = rule.trigger === 'gift' ? '' : triggerBadges[rule.trigger];
+    const giftImage = rule.trigger === 'gift' && rule.giftId ? tikTokGiftImage(images?.get(rule.giftId)) : undefined;
     const artwork = rule.reward === 'kit' ? '🎒' : rule.reward === 'effect' ? playerIcons.get(rule.artworkHint) ?? '⚡'
       : catalogArtwork.find(([pattern]) => pattern.test(rule.artworkHint))?.[1] ?? (rule.reward === 'dinosaur' ? '🦕' : '📦');
-    return { trigger: rule.triggerLabel.slice(0, 42), badge, title: rule.title.slice(0, 52), detail: rule.detail.slice(0, 42),
+    return { trigger: rule.triggerLabel.slice(0, 42), badge, ...(giftImage && { giftImage }), title: rule.title.slice(0, 52), detail: rule.detail.slice(0, 42),
       artwork: override?.artwork.trim() || artwork, quantity: rule.quantity, tone: override?.tone ?? tones[index % tones.length] };
   });
 }
@@ -67,12 +72,13 @@ export function parseRewardTiles(value: unknown): RewardTile[] | null {
   const tiles: RewardTile[] = [];
   for (const row of value) {
     if (!row || typeof row !== 'object') return null;
-    const { trigger, badge, title, detail, artwork, quantity, tone } = row as Record<string, unknown>;
+    const { trigger, badge, giftImage, title, detail, artwork, quantity, tone } = row as Record<string, unknown>;
     if (typeof trigger !== 'string' || trigger.length > 42 || typeof badge !== 'string' || badge.length > 12 ||
         typeof title !== 'string' || title.length > 52 || typeof detail !== 'string' || detail.length > 42 ||
         typeof artwork !== 'string' || artwork.length > 12 || !validTone(tone) ||
         (quantity !== undefined && (typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 1 || quantity > 1000))) return null;
-    tiles.push({ trigger, badge, title, detail, artwork, quantity, tone });
+    const image = tikTokGiftImage(giftImage);
+    tiles.push({ trigger, badge, ...(image && { giftImage: image }), title, detail, artwork, quantity, tone });
   }
   return tiles;
 }

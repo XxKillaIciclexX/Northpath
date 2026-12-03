@@ -6,12 +6,13 @@ export type TikTokGift = { id: string; name: string; coins: number; image?: stri
 export type TikTokGiftCatalog = { region: string; refreshedAt: string; stale: boolean; gifts: TikTokGift[] };
 export type GiftCatalogLoader = (region: string, signal: AbortSignal) => Promise<TikTokGiftCatalog>;
 const labels = new Map<string, string>(Object.entries(regions));
+export const hasGiftRegion = (region: string) => labels.has(region);
 const pageSize = 24;
 const coinFormat = new Intl.NumberFormat();
 
 export function GiftRegionSelect({ value, onChange }: { value: string; onChange: (region: string) => void }) {
   return <label className="block text-sm text-slate-300">TikTok gift region
-    <select className="field mt-1" value={labels.has(value) ? value : 'Other'} onChange={event => onChange(event.target.value)}>
+    <select className="field mt-1" value={hasGiftRegion(value) ? value : 'Other'} onChange={event => onChange(event.target.value)}>
       <option value="Other">Select a region</option>
       {[...labels].map(([code, name]) => <option key={code} value={code}>{name}</option>)}
     </select>
@@ -81,7 +82,7 @@ export function GiftLibrary({ region, load, selectedId, onChoose }: {
 }) {
   const [open, setOpen] = useState(false);
   if (!load) return null;
-  if (!labels.has(region)) return <p className="text-sm text-slate-300">Choose a TikTok gift region to browse its gift library.</p>;
+  if (!hasGiftRegion(region)) return <p className="text-sm text-slate-300">Choose a TikTok gift region to browse its gift library.</p>;
   return <div className="space-y-3">
     <button type="button" aria-expanded={open} className="btn btn-ghost" onClick={() => setOpen(value => !value)}>
       <Search size={15} /> {open ? 'Close gift library' : 'Browse gift library'}

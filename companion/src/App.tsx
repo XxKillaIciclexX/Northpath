@@ -37,7 +37,7 @@ type Kit = { id: string; name: string; description: string; entries: KitEntry[] 
 type Config = { version: 1; rules: GiftRule[]; kits: Kit[]; serverName: string; playerId: string; preferredRegion: string };
 export type AccountDraft = Pick<Config, 'version' | 'rules' | 'kits'>;
 export type OverlayRule = {
-  id: string; trigger: Trigger; triggerLabel: string; reward: ActionType;
+  id: string; trigger: Trigger; triggerLabel: string; giftId?: string; reward: ActionType;
   title: string; detail: string; quantity?: number; artworkHint: string;
 };
 export type AccountDraftPanelProps = {
@@ -48,7 +48,7 @@ export type AccountDraftPanelProps = {
 type AppProps = {
   accountId?: string;
   accountControl?: ReactNode;
-  renderOverlays?: (rules: OverlayRule[], openRules: () => void) => ReactNode;
+  renderOverlays?: (rules: OverlayRule[], openRules: () => void, region: string) => ReactNode;
   renderConnections?: (openPage: (page: 'rules' | 'settings') => void) => ReactNode;
   loadGiftCatalog?: GiftCatalogLoader;
   renderAccountDrafts?: (props: AccountDraftPanelProps) => ReactNode;
@@ -181,8 +181,9 @@ const displayAction = (a: Action, kits: Kit[]) => {
 function rulesForOverlay({ rules, kits }: AccountDraft): OverlayRule[] {
   return rules.filter(rule => rule.enabled).flatMap(rule => {
     const action = rule.action;
-    const base = { id: rule.id, trigger: ruleTrigger(rule), triggerLabel: ruleLabel(rule), reward: action.type };
-    if (base.trigger === 'gift' && !/^[1-9]\d{0,19}$/.test(rule.giftId)) return [];
+    const trigger = ruleTrigger(rule);
+    if (trigger === 'gift' && !/^[1-9]\d{0,19}$/.test(rule.giftId)) return [];
+    const base = { id: rule.id, trigger, triggerLabel: ruleLabel(rule), giftId: trigger === 'gift' ? rule.giftId : undefined, reward: action.type };
     if (action.type === 'effect') {
       try {
         const { label, detail } = describePlayerEffect(action.effectId ?? '', action.effectValue);
@@ -678,7 +679,7 @@ function App({ accountId, accountControl, renderOverlays, renderConnections, loa
         </>}
         {page === 'overlays' && renderOverlays && <>
           <SectionTitle title="Overlay builder" subtitle="Show your TikTok triggers and ARK rewards in OBS." />
-          {renderOverlays(rulesForOverlay(config), () => { changePage('rules'); window.scrollTo(0, 0); })}
+          {renderOverlays(rulesForOverlay(config), () => { changePage('rules'); window.scrollTo(0, 0); }, config.preferredRegion)}
         </>}
         {!localServicesEnabled && page === 'connections' && <>
           <SectionTitle title="Connections" subtitle="Connect the Windows Companion to your Northpath account."/>

@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Copy, ExternalLink, Play, Plus, Trash2 } from 'lucide-react';
 import type { OverlayRule } from '../../companion/src/App';
+import { hasGiftRegion, type GiftCatalogLoader } from '../../companion/src/GiftLibrary';
 import OverlayScene from './OverlayScene';
 import RewardBoardControls from './RewardBoardControls';
 import RewardBoardScene from './RewardBoardScene';
@@ -16,8 +17,8 @@ const sliderFields = [
   { key: 'duration', label: 'Alert duration', min: 2, max: 15, suffix: ' s' },
 ] as const;
 
-export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules }: {
-  workspaceId?: string; rules: OverlayRule[]; openRules: () => void;
+export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules, region, loadGiftCatalog }: {
+  workspaceId?: string; rules: OverlayRule[]; openRules: () => void; region: string; loadGiftCatalog?: GiftCatalogLoader;
 }) {
   const storageKey = `northpath.icepack.overlays.v1.${workspaceId}`;
   const [projects, setProjects] = useState(() => loadOverlayProjects(storageKey));
@@ -26,13 +27,39 @@ export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules
   const [trial, setTrial] = useState<{ event: SampleEvent; key: number }>();
   const [message, setMessage] = useState('');
   const [saveError, setSaveError] = useState(false);
+  const [giftAttempt, setGiftAttempt] = useState(0);
+  const [giftArtwork, setGiftArtwork] = useState<{
+    region: string; load: GiftCatalogLoader; attempt: number; images: Map<string, string> | null;
+  }>();
   const selected = projects.find(project => project.id === selectedId) ?? projects[0];
   const style = selected.style;
   const isBoard = style.mode === 'board';
   const board = selected.board ?? defaultBoard;
   const chosen = isBoard ? chosenBoardRules(rules, board) : [];
-  const scene = { position: style.position, scale: style.scale, columns: board.columns, tiles: buildRewardTiles(chosen, board) };
-  const source = isBoard ? (chosen.length ? getRewardBoardUrl(scene) : '') : getOverlayUrl(style);
+  const giftCount = chosen.filter(rule => rule.trigger === 'gift').length;
+  const lookupRegion = giftCount && hasGiftRegion(region) && loadGiftCatalog ? region : undefined;
+  const currentArtwork = giftArtwork && giftArtwork.region === lookupRegion && giftArtwork.load === loadGiftCatalog && giftArtwork.attempt === giftAttempt
+    ? giftArtwork : undefined;
+  const loadingArtwork = Boolean(lookupRegion && !currentArtwork);
+  const tiles = buildRewardTiles(chosen, board, currentArtwork?.images ?? undefined);
+  const missingArtwork = giftCount - tiles.filter(tile => tile.giftImage).length;
+  const scene = { position: style.position, scale: style.scale, columns: board.columns, tiles };
+  const source = isBoard ? (chosen.length && !loadingArtwork ? getRewardBoardUrl(scene) : '') : getOverlayUrl(style);
+
+  useEffect(() => {
+    if (!lookupRegion || !loadGiftCatalog) return;
+    const controller = new AbortController();
+    const run = { region: lookupRegion, load: loadGiftCatalog, attempt: giftAttempt };
+    void loadGiftCatalog(lookupRegion, controller.signal).then(catalog => {
+      if (controller.signal.aborted) return;
+      const images = new Map<string, string>();
+      for (const gift of catalog.gifts) if (gift.image) images.set(gift.id, gift.image);
+      setGiftArtwork({ ...run, images });
+    }).catch(() => {
+      if (!controller.signal.aborted) setGiftArtwork({ ...run, images: null });
+    });
+    return () => controller.abort();
+  }, [lookupRegion, loadGiftCatalog, giftAttempt]);
 
   useEffect(() => {
     try { localStorage.setItem(storageKey, JSON.stringify(projects)); }
@@ -108,7 +135,15 @@ export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules
               <OverlayScene key={trial?.key ?? 'banner'} style={style} event={trial ? sampleEvents[trial.event] : undefined} />}
             {isBoard && !chosen.length && <p className="absolute inset-0 grid place-items-center p-4 text-center text-sm text-slate-200">Choose a reward rule to start your board.</p>}
           </div>
-          {isBoard ? <p className="mt-3 text-sm text-slate-300">This board stays visible in OBS. Each tile shows an enabled trigger and its configured reward.</p>
+          {isBoard ? <div className="mt-3 space-y-2 text-sm text-slate-300">
+            <p>This board stays visible in OBS. Each tile shows an enabled trigger and its configured reward.</p>
+            {loadingArtwork && <p role="status">Loading TikTok gift images…</p>}
+            {giftCount > 0 && !loadGiftCatalog && <p>Sign in to load gift images from TikTok’s regional catalog.</p>}
+            {giftCount > 0 && loadGiftCatalog && !lookupRegion && <p>Choose a TikTok gift region in Reward Rules to load gift images.</p>}
+            {currentArtwork?.images === null && <p role="status">TikTok gift images are temporarily unavailable. <button type="button" className="text-cyan-300 hover:underline"
+              onClick={() => setGiftAttempt(attempt => attempt + 1)}>Retry</button></p>}
+            {currentArtwork?.images && missingArtwork > 0 && <p>{missingArtwork === 1 ? 'One gift has' : `${missingArtwork} gifts have`} no image in this region’s catalog.</p>}
+          </div>
             : <div className="mt-4 flex flex-wrap items-end gap-2">
             <label className="text-sm text-slate-300">Sample event
               <select className="field mt-1" aria-label="Sample event" value={sample} onChange={event => setSample(event.target.value as SampleEvent)}>

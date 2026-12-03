@@ -87,6 +87,15 @@
   font-size: 1.85em;
   line-height: 1;
 }
+.reward-tile-gift-image {
+  position: absolute;
+  top: -.78em;
+  right: -.61em;
+  width: 3.05em;
+  height: 3.05em;
+  object-fit: contain;
+  filter: drop-shadow(.08em .12em .12em #0009);
+}
 .reward-tile-caption {
   display: grid;
   position: relative;

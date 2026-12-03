@@ -34,7 +34,7 @@ The [relay guide](relay/README.md) covers server registration, access approval, 
 
 ## OBS overlay builder
 
-Open **Companion → Overlay builder** and choose **Reward board** under **Display**. It reads enabled Reward Rules from your browser workspace. Load your account draft under **Settings** if you want to show your account's saved rules. Select up to ten tiles. Each tile pairs a TikTok trigger with its ARK reward and shows details such as quantity, dinosaur level, or effect duration. Choose the number of columns, board position, and tile colors or emoji. The checkerboard represents transparency. Designs save in the current browser workspace.
+Open **Companion → Overlay builder** and choose **Reward board** under **Display**. It reads enabled Reward Rules from your browser workspace. Load your account draft under **Settings** if you want to show your account's saved rules. Select up to ten tiles. Each tile pairs a TikTok trigger with its ARK reward and shows details such as quantity, dinosaur level, or effect duration. When signed in, the board uses TikTok gift images matched by gift ID from the region selected in **Reward rules**. A gift without an available image still shows its name. Choose the number of columns, board position, and tile colors or reward artwork. The checkerboard represents transparency. Designs save in the current browser workspace.
 
 Select **Copy OBS URL** for a board or banner. In OBS, add a **Browser** source, paste the URL, and set Width to `1920` and Height to `1080`. The board stays on screen. After editing a design or its rules, copy the updated URL into OBS. For event alerts, use **Play sample** in the editor or **Open test source** for a timed sample in OBS.
 

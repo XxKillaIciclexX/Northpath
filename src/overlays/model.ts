@@ -94,7 +94,7 @@ function parseRewardBoard(value: unknown): RewardBoard | null {
 }
 
 export function readOverlayHash(hash: string) {
-  if (hash.length > 10000) return null;
+  if (hash.length > 36000) return null;
   const query = new URLSearchParams(hash.slice(1));
   const version = query.get('v');
   try {

@@ -21,7 +21,9 @@ export default function RewardBoardScene({ board }: { board: RewardBoard }) {
               {tile.detail && <span className="reward-tile-detail">{tile.detail}</span>}
             </div>
           </div>
-          <span className="reward-tile-badge" aria-hidden="true">{tile.badge}</span>
+          {tile.giftImage ? <img key={tile.giftImage} className="reward-tile-gift-image" src={tile.giftImage} alt="" referrerPolicy="no-referrer"
+            onError={event => { event.currentTarget.hidden = true; }} />
+            : tile.badge && <span className="reward-tile-badge" aria-hidden="true">{tile.badge}</span>}
         </li>)}
       </ul>
     </div>
