@@ -13,6 +13,7 @@ export const portraitMarginLimits: PortraitMargins = { left: 200, right: 200, to
 export const boardTones = { ember: 'Ember', rose: 'Pink', violet: 'Violet', blue: 'Blue', lime: 'Lime', gold: 'Gold' };
 export type BoardTone = keyof typeof boardTones;
 export const tileSliders = [
+  { key: 'textScale', label: 'Reward text size', min: 60, max: 175, initial: 100 },
   { key: 'artworkScale', label: 'Reward artwork size', min: 50, max: 175, initial: 100 },
   { key: 'artworkX', label: 'Move artwork left or right', min: -25, max: 25, initial: 0 },
   { key: 'artworkY', label: 'Move artwork up or down', min: -25, max: 25, initial: 0 },

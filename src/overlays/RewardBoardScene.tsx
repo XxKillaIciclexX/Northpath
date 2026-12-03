@@ -31,10 +31,11 @@ export default function RewardBoardScene({ board, slots = board.tiles.length }: 
     <div className="stream-overlay-anchor" data-position={board.position}>
       <ul className="reward-board" style={grid} aria-label="TikTok triggers and ARK rewards">
         {board.tiles.map((tile, index) => {
-          const { artworkX = 0, artworkY = 0, artworkScale = 100, giftScale = 100, showGiftName = true } = tile.layout ?? {};
+          const { artworkX = 0, artworkY = 0, artworkScale = 100, giftScale = 100, textScale = 100, showGiftName = true } = tile.layout ?? {};
           const layout = tile.layout && {
             '--artwork-x': artworkX / 100, '--artwork-y': artworkY / 100,
             '--artwork-scale': artworkScale / 100, '--gift-scale': giftScale / 100,
+            '--reward-text-scale': textScale / 100,
           } as CSSProperties;
           return <li className="reward-tile" data-tone={tile.tone} data-portrait-side={portraitMargins && (index < portraitRows ? 'left' : 'right')}
             data-trigger-art={tile.giftImage ? 'gift' : tile.badge ? 'badge' : undefined}

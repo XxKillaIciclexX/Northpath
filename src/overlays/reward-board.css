@@ -152,6 +152,7 @@
 }
 .reward-tile-caption {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   position: relative;
   z-index: 1;
   gap: .08em;
@@ -162,7 +163,13 @@
   background: linear-gradient(180deg, #120d28a8, #100d1cea);
   border-top: .06em solid #fff5;
 }
-.reward-tile-title, .reward-tile-detail { display: block; overflow-wrap: anywhere; }
-.reward-tile-title { font-weight: 950; letter-spacing: -.035em; text-transform: uppercase; text-shadow: .065em .095em #070615; }
+.reward-tile-title, .reward-tile-detail { display: block; overflow-wrap: anywhere; text-wrap: balance; }
+.reward-tile-title {
+  font-size: calc(1em * var(--reward-text-scale, 1));
+  font-weight: 950;
+  letter-spacing: -.035em;
+  text-transform: uppercase;
+  text-shadow: .065em .095em #070615;
+}
 .reward-tile-title strong { color: #fff49f; font-size: 1.14em; }
-.reward-tile-detail { font-size: .6em; font-weight: 750; color: #e0e5ff; }
+.reward-tile-detail { font-size: calc(.6em * var(--reward-text-scale, 1)); font-weight: 750; color: #e0e5ff; }

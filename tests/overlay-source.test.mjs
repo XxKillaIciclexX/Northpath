@@ -66,7 +66,7 @@ test('existing boards migrate to one page and new pages retain their own rules a
 
 test('a compressed OBS URL preserves page order, individual durations and up to ten tiles per page', () => {
   const tile = { trigger: 'Rose', badge: '', title: 'Stone', detail: '', quantity: 5, artwork: '🪨', tone: 'blue',
-    giftImage: 'https://p16-webcast.tiktokcdn.com/img/rose.webp', layout: { artworkX: -15, showGiftName: false } };
+    giftImage: 'https://p16-webcast.tiktokcdn.com/img/rose.webp', layout: { artworkX: -15, textScale: 175, showGiftName: false } };
   const pages = Array.from({ length: 10 }, (_, index) => ({
     seconds: 2 + index, tiles: Array.from({ length: 10 }, (_, slot) => ({
       ...tile, trigger: `Gift ${index + 1} · ${slot + 1}`, quantity: index * 10 + slot + 1,
@@ -105,10 +105,10 @@ test('portrait margins persist in projects and in both static and rotating OBS U
   }
 });
 
-test('per-tile artwork placement and gift display survive saved settings and the OBS link', () => {
+test('per-tile artwork, caption size and gift display survive saved settings and the OBS link', () => {
   const rule = { id: 'rose', trigger: 'gift', giftId: '5655', triggerLabel: 'Rose', title: 'Stone', reward: 'item',
     detail: '', quantity: 5, artworkHint: 'Stone Resources' };
-  const layout = { artworkX: -15, artworkY: 20, artworkScale: 130, giftScale: 75, showGiftName: false };
+  const layout = { artworkX: -15, artworkY: 20, artworkScale: 130, textScale: 165, giftScale: 75, showGiftName: false };
   const project = { ...defaultBoard, tiles: [{ id: 'rose', artwork: '', layout }] };
   const settings = parseBoardSettings(JSON.parse(JSON.stringify(project)));
   assert.deepEqual(settings.tiles[0].layout, layout);
@@ -119,12 +119,13 @@ test('per-tile artwork placement and gift display survive saved settings and the
   assert.equal(gift.trigger, 'Rose');
   assert.equal(gift.giftImage, giftImage);
   const [follow] = buildRewardTiles([{ ...rule, trigger: 'follow', triggerLabel: 'New follower' }], settings, images);
-  assert.deepEqual(follow.layout, { artworkX: -15, artworkY: 20, artworkScale: 130 });
+  assert.deepEqual(follow.layout, { artworkX: -15, artworkY: 20, artworkScale: 130, textScale: 165 });
   assert.equal(follow.badge, '⭐');
   const board = { position: 'center', scale: 100, columns: 5, tiles: [gift, follow] };
   const boardHash = value => '#v=2&board=' + Buffer.from(JSON.stringify(value)).toString('base64url');
   assert.deepEqual(readOverlayHash(boardHash(board)), { board });
-  for (const invalid of [{ artworkX: -26 }, { artworkY: '10' }, { artworkScale: 176 }, { giftScale: 49 }, { showGiftName: 0 }, []]) {
+  for (const invalid of [{ artworkX: -26 }, { artworkY: '10' }, { artworkScale: 176 }, { textScale: 59 }, { textScale: 176 },
+    { giftScale: 49 }, { showGiftName: 0 }, []]) {
     assert.equal(parseBoardSettings({ ...project, tiles: [{ ...project.tiles[0], layout: invalid }] }), null);
     assert.equal(readOverlayHash(boardHash({ ...board, tiles: [{ ...gift, layout: invalid }] })), null);
   }
