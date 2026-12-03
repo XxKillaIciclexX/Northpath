@@ -140,59 +140,54 @@ export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules
       </p>
     </div>
 
-    <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(300px,340px)]">
-      <div className="min-w-0 space-y-5">
-        <section className="panel min-w-0 p-4 sm:p-5" aria-labelledby="overlay-preview-title">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-semibold text-white" id="overlay-preview-title">Preview</h2>
-            <span className="text-xs tabular-nums text-slate-400">{width} × {height}</span>
-          </div>
-          <div className="overlay-editor-canvas" data-layout={isPortrait ? 'portrait' : undefined}>
-            {isBoard ? <RewardBoardScene board={scene} slots={slots} /> :
-              <OverlayScene key={trial?.key ?? 'banner'} style={style} event={trial ? sampleEvents[trial.event] : undefined} />}
-            {isBoard && !chosen.length && <p className="absolute inset-0 grid place-items-center p-4 text-center text-sm text-slate-200">Choose a reward rule for this page.</p>}
-          </div>
-          {isBoard ? <div className="mt-3 space-y-2 text-sm text-slate-300">
-            <p>{board.pages.length > 1 ? 'OBS cycles through populated pages in order. Empty pages are skipped.'
-              : 'This board stays visible in OBS. Each tile shows an enabled trigger and its configured reward.'}</p>
-            {loadingArtwork && <p role="status">Loading TikTok gift images…</p>}
-            {giftCount > 0 && !loadGiftCatalog && <p>Sign in to load gift images from TikTok’s regional catalog.</p>}
-            {giftCount > 0 && loadGiftCatalog && !lookupRegion && <p>Choose a TikTok gift region in Reward Rules to load gift images.</p>}
-            {currentArtwork?.images === null && <p role="status">TikTok gift images are temporarily unavailable. <button type="button" className="text-cyan-300 hover:underline"
-              onClick={() => setGiftAttempt(attempt => attempt + 1)}>Retry</button></p>}
-            {currentArtwork?.images && missingArtwork > 0 && <p>{missingArtwork === 1 ? 'One gift has' : `${missingArtwork} gifts have`} no image in this region’s catalog.</p>}
-          </div>
-            : <div className="mt-4 flex flex-wrap items-end gap-2">
-            <label className="text-sm text-slate-300">Sample event
-              <select className="field mt-1" aria-label="Sample event" value={sample} onChange={event => setSample(event.target.value as SampleEvent)}>
-                {Object.entries(sampleEvents).map(([key, event]) => <option key={key} value={key}>{event.label}</option>)}
-              </select>
-            </label>
-            <button type="button" className="btn btn-primary" onClick={() => play()}><Play size={15} /> Play sample</button>
-          </div>}
-        </section>
+    <div className="overlay-editor-workspace" data-display={style.mode}>
+      <section className="panel min-w-0 p-4 sm:p-5" aria-labelledby="overlay-source-title">
+        <h2 className="font-semibold text-white" id="overlay-source-title">OBS browser source</h2>
+        <p className="mt-2 text-sm text-slate-300">Add a Browser source in OBS, paste this URL, and set Width to {width} and Height to {height}. Copy again after editing.</p>
+        {style.mode === 'alert' && <p className="mt-2 text-sm text-slate-300">Event alerts are preview-only in this build. Use the test source to try an alert in OBS.</p>}
+        {isBoard && <div className="mt-2 space-y-2 text-sm text-slate-300 empty:hidden">
+          {pages.length > 1 && <p>OBS cycles through populated pages in order.</p>}
+          {loadingArtwork && <p role="status">Loading TikTok gift images…</p>}
+          {giftCount > 0 && !loadGiftCatalog && <p>Sign in to load gift images from TikTok’s regional catalog.</p>}
+          {giftCount > 0 && loadGiftCatalog && !lookupRegion && <p>Choose a TikTok gift region in Reward Rules to load gift images.</p>}
+          {currentArtwork?.images === null && <p role="status">TikTok gift images are temporarily unavailable. <button type="button" className="text-cyan-300 hover:underline"
+            onClick={() => setGiftAttempt(attempt => attempt + 1)}>Retry</button></p>}
+          {currentArtwork?.images && missingArtwork > 0 && <p>{missingArtwork === 1 ? 'One gift has' : `${missingArtwork} gifts have`} no image in this region’s catalog.</p>}
+          {pages.length > 1 && !loadingArtwork && !source && <p role="status">This board is too large for one OBS URL. Remove a few tiles or split it into two overlays.</p>}
+        </div>}
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button type="button" className="btn btn-primary" disabled={!source} onClick={() => void copySource()}><Copy size={16} /> Copy OBS URL</button>
+          {source && <a className="btn btn-ghost" href={isBoard ? source : getOverlayUrl(style, sample)} target="_blank" rel="noreferrer">
+            <ExternalLink size={15} /> {isBoard ? 'Open board source' : 'Open test source'}
+          </a>}
+        </div>
+        <label className="mt-3 block text-sm text-slate-300">Browser source URL
+          <input className="field mt-1 font-mono text-xs" value={source} readOnly onFocus={event => event.target.select()} />
+        </label>
+        {message && <p className="mt-3 text-sm text-emerald-200" role="status">{message}</p>}
+      </section>
 
-        <section className="panel p-4 sm:p-5" aria-labelledby="overlay-source-title">
-          <h2 className="font-semibold text-white" id="overlay-source-title">OBS browser source</h2>
-          <p className="mt-2 text-sm text-slate-300">Add a Browser source in OBS, paste this URL, and set Width to {width} and Height to {height}. Copy again after editing.</p>
-          {style.mode === 'alert' && <p className="mt-2 text-sm text-slate-300">Event alerts are preview-only in this build. Use the test source to try an alert in OBS.</p>}
-          {pages.length > 1 && !loadingArtwork && !source && <p role="status" className="mt-2 text-sm text-slate-300">
-            This board is too large for one OBS URL. Remove a few tiles or split it into two overlays.
-          </p>}
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" className="btn btn-primary" disabled={!source} onClick={() => void copySource()}><Copy size={16} /> Copy OBS URL</button>
-            {source && <a className="btn btn-ghost" href={isBoard ? source : getOverlayUrl(style, sample)} target="_blank" rel="noreferrer">
-              <ExternalLink size={15} /> {isBoard ? 'Open board source' : 'Open test source'}
-            </a>}
-          </div>
-          <label className="mt-3 block text-sm text-slate-300">Browser source URL
-            <input className="field mt-1 font-mono text-xs" value={source} readOnly onFocus={event => event.target.select()} />
+      <section className="panel overlay-editor-preview min-w-0 p-4 sm:p-5" aria-labelledby="overlay-preview-title">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold text-white" id="overlay-preview-title">Preview</h2>
+          <span className="text-xs tabular-nums text-slate-400">{width} × {height}</span>
+        </div>
+        <div className="overlay-editor-canvas" data-layout={isPortrait ? 'portrait' : undefined}>
+          {isBoard ? <RewardBoardScene board={scene} slots={slots} /> :
+            <OverlayScene key={trial?.key ?? 'banner'} style={style} event={trial ? sampleEvents[trial.event] : undefined} />}
+          {isBoard && !chosen.length && <p className="absolute inset-0 grid place-items-center p-4 text-center text-sm text-slate-200">Choose a reward rule for this page.</p>}
+        </div>
+        {!isBoard && <div className="mt-4 flex flex-wrap items-end gap-2">
+          <label className="text-sm text-slate-300">Sample event
+            <select className="field mt-1" aria-label="Sample event" value={sample} onChange={event => setSample(event.target.value as SampleEvent)}>
+              {Object.entries(sampleEvents).map(([key, event]) => <option key={key} value={key}>{event.label}</option>)}
+            </select>
           </label>
-          {message && <p className="mt-3 text-sm text-emerald-200" role="status">{message}</p>}
-        </section>
-      </div>
+          <button type="button" className="btn btn-primary" onClick={() => play()}><Play size={15} /> Play sample</button>
+        </div>}
+      </section>
 
-      <section className="panel min-w-0 space-y-4 self-start p-4 sm:p-5" aria-labelledby="overlay-design-title">
+      <section className="panel overlay-editor-design min-w-0 space-y-4 p-4 sm:p-5" aria-labelledby="overlay-design-title">
         <h2 id="overlay-design-title" className="font-semibold text-white">Design</h2>
         <label className="block text-sm text-slate-300">Overlay name
           <input className="field mt-1" value={selected.name} maxLength={48} onChange={event => updateProject({ name: event.target.value })} />

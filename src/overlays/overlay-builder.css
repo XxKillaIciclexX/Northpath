@@ -1,4 +1,37 @@
+.overlay-editor-workspace {
+  --preview-top: 4rem;
+  --preview-controls-height: 0rem;
+  --preview-canvas-height: clamp(5rem, calc(32dvh - var(--preview-controls-height)), 16rem);
+  --design-scroll-offset: calc(var(--preview-top) + var(--preview-canvas-height) + var(--preview-controls-height) + 5rem);
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+.overlay-editor-workspace:not([data-display='board']) { --preview-controls-height: 5rem; }
+.overlay-editor-preview {
+  position: sticky;
+  top: var(--preview-top);
+  z-index: 10;
+}
+.overlay-editor-design :is(input, select, button, a) {
+  scroll-margin-block-start: var(--design-scroll-offset);
+}
+@media (min-width: 48rem) {
+  .overlay-editor-workspace {
+    --preview-top: 4.75rem;
+    /* Leave room for the preview heading, workspace footer, and any sample controls. */
+    --preview-canvas-height: max(6rem, calc(100dvh - var(--preview-top) - var(--preview-controls-height) - 12rem));
+    --design-scroll-offset: var(--preview-top);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(18rem, 21rem);
+    grid-template-rows: auto 1fr;
+    align-items: start;
+  }
+  .overlay-editor-design { grid-area: 1 / 2 / span 2; }
+}
 .overlay-editor-canvas {
+  width: min(100%, calc(var(--preview-canvas-height) * 16 / 9));
+  margin-inline: auto;
   aspect-ratio: 16 / 9;
   position: relative;
   border: 1px solid #32445a;
@@ -8,8 +41,7 @@
   background-size: 24px 24px;
 }
 .overlay-editor-canvas[data-layout='portrait'] {
-  width: min(100%, 21rem);
-  margin-inline: auto;
+  width: min(100%, 21rem, calc(var(--preview-canvas-height) * 9 / 16));
   aspect-ratio: 9 / 16;
 }
 .overlay-template {

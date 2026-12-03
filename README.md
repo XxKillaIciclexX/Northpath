@@ -44,7 +44,7 @@ Turn on **Use Wikily artwork by default** to use matched images across the Rewar
 
 Under **Customize tile → Tile layout**, use **Reward text size** to scale the reward or effect caption, including details like duration or quantity. Use the artwork sliders to resize and reposition the image or emoji. Gift tiles also have a **Gift image size** slider and a **Show gift name** checkbox. The preview updates as you edit. **Reset tile layout** restores the default text, artwork, and gift settings for the selected tile.
 
-Select **Copy OBS URL** for a board or banner. In OBS, add a **Browser** source, paste the URL, and use the width and height shown by the editor. Use 1920 × 1080 for landscape and 1080 × 1920 for the portrait side screen. The board stays on screen. After editing a design or its rules, copy the updated URL into OBS. For event alerts, use **Play sample** in the editor or **Open test source** for a timed sample in OBS.
+The **Preview** stays visible as you scroll through **Design**. Select **Copy OBS URL** in the **OBS browser source** section above the preview. In OBS, add a **Browser** source, paste the URL, and use the width and height shown by the editor. Use 1920 × 1080 for landscape and 1080 × 1920 for the portrait side screen. After editing a design or its rules, copy the updated URL into OBS. For event alerts, use **Play sample** in the editor or **Open test source** for a timed sample in OBS.
 
 ## Windows streamer setup
 
