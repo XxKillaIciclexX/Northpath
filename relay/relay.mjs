@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import { createServer } from 'node:http';
 import { isUuid } from './config.mjs';
 import { defaultDinosaurLevel, defaultItemQuantity, hostedEffectReward, maxDinosaurLevel, maxItemQuantity, rewardsById } from './reward-catalog.mjs';
-import { buildPlayerEffectCommand } from './player-effects.mjs';
+import { buildEffectAnnouncementCommand, buildPlayerEffectCommand } from './player-effects.mjs';
 import { createGiftCatalog, isGiftRegion } from './tiktok-gifts.mjs';
 
 class HttpError extends Error {
@@ -168,6 +168,14 @@ export function createRelay({ config, store, connect, getGiftCatalog = createGif
         if (acknowledged === commands.length) state = 'acknowledged';
       } catch {
         // A dropped RCON reply can follow a successful send. Treat it as unknown.
+      }
+      if (state === 'acknowledged' && approved.announceEffect === true && hostedEffectReward(rewardId)) {
+        try {
+          const { announcement } = await authorize('announce', request);
+          if (announcement) await connection.send(buildEffectAnnouncementCommand({ playerId, message: announcement }));
+        } catch {
+          // The effect already went out. Never retry the message or change its reward receipt.
+        }
       }
       return rewardId
         ? { state, rewardId, acknowledged, total: commands.length, ...(kitName ? { kitName } : {}),

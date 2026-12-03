@@ -202,6 +202,15 @@ The relay reads Euler Stream’s regional catalog and caches it per country. Ava
 4. Scroll to **Event Simulator** and use **Simulate Gift** for Rose, **Simulate Follow**, **Simulate Subscribe / Super Fan**, or **Simulate 15 Likes**. For Likes, map **Likes (taps)** to **Likes batch** and select the minimum if TikFinity prompts for a tap count. Each simulated batch goes through your saved threshold. With a 25-like rule, one 15-like batch delivers nothing and the second attempts the same saved reward as live, leaving five likes toward the next milestone.
 5. Check the reward in ARK and the owner’s **Delivery history** for **Test · ARK acknowledged**. Server approval, owner limits, and the delivery cooldown still apply. If you save different rules, stop and restart **Simulator Tests** to load the new saved revision. Leave the simulator off when you stream and use **Start Live Rewards** for live input.
 
+### Test private survivor announcements
+
+1. Wire and verify the targeted notification in the current DevKit project. Cook and install the updated mod on the test server. [Private announcement Blueprint setup](../mod-devkit/player-effects.md#6-show-a-private-announcement-to-the-linked-survivor)
+2. Apply [the effect announcements migration](../supabase/migrations/20261203000200_add_effect_announcements.sql) in Supabase. Redeploy the relay in Railway and publish the website from `development` in Bolt. The existing Windows Companion works with these changes.
+3. In **Companion → Reward rules**, edit a mapped **Player effect** and enter a **Survivor announcement (optional)**. Use up to 200 characters with letters A–Z, digits, spaces, and standard punctuation. Select **Done editing**, then **Settings → Save to account**.
+4. Restart **Simulator Tests** to load the new draft and simulate the mapped event with a second survivor present. Confirm the effect and message reach the linked survivor and the second survivor sees no message. Clear the field, save, and repeat to check delivery with the announcement off.
+
+The same announcement follows the effect in Hosted Live Rewards. The relay rechecks the saved rule and linked survivor before sending the message. The owner’s delivery history counts the effect as one reward.
+
 ### Check the direct TikFinity feed
 
 In Windows Operations Center, **Gift source** shows whether the WebSocket is connected and how many gift and like events Companion has received since start. Test with TikFinity Desktop connected to an active TikTok LIVE. TikFinity's Actions & Events simulator can exercise TikFinity actions without publishing events to the direct feed.

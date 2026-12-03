@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPlayerEffectCommand, playerEffects } from '../relay/player-effects.mjs';
+import { buildEffectAnnouncementCommand, buildPlayerEffectCommand, playerEffects, validEffectAnnouncement } from '../relay/player-effects.mjs';
 
 const command = (effectId, value, playerId = '12345') => buildPlayerEffectCommand({ effectId, value, playerId });
 
@@ -32,4 +32,14 @@ test('unknown effects, invalid ranges, and invalid survivor IDs are blocked', ()
     assert.throws(() => command('launch', undefined, playerId), /numeric Specimen Implant ID/);
   }
   assert.match(command('launch', undefined, '4294967295'), /,4294967295$/);
+});
+
+test('optional announcement text generates only a survivor-targeted message command', () => {
+  assert.equal(validEffectAnnouncement(''), true);
+  assert.equal(buildEffectAnnouncementCommand({ message: "  You're frozen, survivor! ", playerId: '12345' }),
+    "ScriptCommand IcePackAnnounce,12345,You're frozen, survivor!");
+  assert.throws(() => buildEffectAnnouncementCommand({ message: 'Hello', playerId: '12345,6' }), /Specimen Implant ID/);
+  for (const message of [undefined, '', '  ', 'a\r\nb', 'a|b', 'a;b', '"quoted"', 'a'.repeat(201)]) {
+    assert.throws(() => buildEffectAnnouncementCommand({ message, playerId: '12345' }), /Invalid effect announcement/);
+  }
 });

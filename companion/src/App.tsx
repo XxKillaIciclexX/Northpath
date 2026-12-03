@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import rawCatalog from './catalog.json';
 import release from './icepack-release.json';
-import { describePlayerEffect, playerEffects } from '../../relay/player-effects.mjs';
+import { describePlayerEffect, maxEffectAnnouncementLength, playerEffects, validEffectAnnouncement } from '../../relay/player-effects.mjs';
 
 const releaseLabel = `v${release.version.replace(/-alpha$/, ' Alpha')}`;
 const onNorthpathSite = /^\/companion(?:\/|$)/.test(window.location.pathname);
@@ -115,7 +115,7 @@ const initial: Config = {
   ] }],
 };
 
-function validDraft(x: unknown): x is AccountDraft {
+function validDraft(x: unknown, validateAnnouncementText = true): x is AccountDraft {
   if (!x || typeof x !== 'object') return false;
   const d = x as Record<string, unknown>;
   if (d.version !== 1 || !Array.isArray(d.rules) || !Array.isArray(d.kits) || d.rules.length > 500 || d.kits.length > 200) return false;
@@ -123,7 +123,8 @@ function validDraft(x: unknown): x is AccountDraft {
     if (!a || typeof a !== 'object') return false;
     const z = a as Record<string, unknown>;
     if (z.type === 'effect') {
-      if (typeof z.effectId !== 'string' || z.announcement !== '' ||
+      if (typeof z.effectId !== 'string' || typeof z.announcement !== 'string' || z.announcement.length > maxEffectAnnouncementLength ||
+          (validateAnnouncementText && !validEffectAnnouncement(z.announcement)) || (!allowKit && z.announcement !== '') ||
           (z.effectValue !== undefined && typeof z.effectValue !== 'number' && z.effectValue !== 'all')) return false;
       try { describePlayerEffect(z.effectId, z.effectValue); return true; }
       catch { return false; }
@@ -153,7 +154,7 @@ function validDraft(x: unknown): x is AccountDraft {
   });
 }
 function validConfig(x: unknown): x is Config {
-  if (!validDraft(x)) return false;
+  if (!validDraft(x, false)) return false;
   const config = x as AccountDraft & Partial<Config>;
   return typeof config.serverName === 'string' && typeof config.playerId === 'string' && typeof config.preferredRegion === 'string';
 }
@@ -275,6 +276,16 @@ function ActionEditor({ value, onChange, kits, allowKit = true }: { value: Actio
           <input type="checkbox" checked={value.effectValue === 'all'} onChange={event => change({ effectValue: event.target.checked ? 'all' : parameter.min })}/> All eligible stacks
         </label>}
       </div>}
+      {allowKit && !localServicesEnabled && <label className="text-sm text-slate-300 sm:col-span-2 lg:col-span-3">
+        Survivor announcement (optional)
+        <input className="field mt-1" maxLength={maxEffectAnnouncementLength} value={value.announcement}
+          aria-invalid={!validEffectAnnouncement(value.announcement)}
+          onChange={event => change({ announcement: event.currentTarget.value })} placeholder="e.g. You've been frozen by the Ice Pack!" />
+        <span className="mt-1 block text-xs text-slate-400">Shown to the linked survivor on servers running the updated Ice Pack mod.</span>
+        {!validEffectAnnouncement(value.announcement) && <span role="alert" className="mt-1 block text-xs text-rose-300">
+          Use letters A–Z, numbers, spaces, or standard punctuation such as commas, periods, and apostrophes.
+        </span>}
+      </label>}
     </> : value.type === 'kit' ? <div className="sm:col-span-2"><Label>Kit</Label><select className="field" value={value.kitId} onChange={e => change({ kitId: e.target.value })}><option value="">Select a kit</option>{kits.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}</select></div> : <>
       <CatalogPicker key={value.type} kind={value.type === 'item' ? 'items' : 'dinosaurs'} value={value.catalogId} onChange={catalogId => change({ catalogId })}/>
       <div><Label>Quantity (1–1,000)</Label><input className="field" type="number" min="1" max="1000" value={value.quantity} onChange={e => change({ quantity: Math.max(1, Math.min(1000, Number(e.target.value) || 1)) })}/></div>

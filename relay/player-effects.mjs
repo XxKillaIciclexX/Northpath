@@ -11,6 +11,13 @@ export const playerEffects = Object.freeze([
   { id: 'clear-inventory', label: 'Clear inventory', parameter: { unit: 'stacks', min: 1, max: 100, allowAll: true } },
 ]);
 
+export const maxEffectAnnouncementLength = 200;
+const unsupportedAnnouncementCharacters = /[^A-Za-z0-9 .,!?():_'-]/;
+
+export function validEffectAnnouncement(value) {
+  return typeof value === 'string' && value.length <= maxEffectAnnouncementLength && !unsupportedAnnouncementCharacters.test(value);
+}
+
 function commandValue(effect, suppliedValue) {
   const { parameter, label } = effect;
   if (!parameter) {
@@ -27,14 +34,24 @@ function commandValue(effect, suppliedValue) {
   return Number(value);
 }
 
-export function buildPlayerEffectCommand({ effectId, value, playerId }) {
-  const effect = playerEffects.find(entry => entry.id === effectId);
-  if (!effect) throw new Error('Choose a supported effect ID. Use --list to see the options.');
+function effectSurvivorId(playerId) {
   const id = String(playerId);
   if (!/^[1-9]\d{0,9}$/.test(id) || Number(id) > 4294967295) {
     throw new Error('Use a numeric Specimen Implant ID between 1 and 4294967295.');
   }
+  return id;
+}
+
+export function buildPlayerEffectCommand({ effectId, value, playerId }) {
+  const effect = playerEffects.find(entry => entry.id === effectId);
+  if (!effect) throw new Error('Choose a supported effect ID. Use --list to see the options.');
+  const id = effectSurvivorId(playerId);
   return `ScriptCommand IcePackEffect,${effect.id},${commandValue(effect, value)},${id}`;
+}
+
+export function buildEffectAnnouncementCommand({ playerId, message }) {
+  if (!validEffectAnnouncement(message) || !message.trim()) throw new Error('Invalid effect announcement.');
+  return `ScriptCommand IcePackAnnounce,${effectSurvivorId(playerId)},${message.trim()}`;
 }
 
 export function describePlayerEffect(effectId, value) {

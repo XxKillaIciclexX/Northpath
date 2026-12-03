@@ -324,4 +324,40 @@ node .\scripts\Prepare-IcePackPlayerEffect.mjs --effect clear-inventory --value 
 - [ ] Kill took the player through normal respawn and Clear Inventory targeted only the linked survivor in the multiplayer check.
 - [ ] Wild and tamed creature commands reach the specified survivor. Commands missing an ID produce zero spawns.
 
-After the cooked-server check, the next development step is to connect verified effects to Companion Gift Rules and the owner’s reward policy.
+## 6. Show a private announcement to the linked survivor
+
+Add a case for `IcePackAnnounce` in the current `BP_IcePackCommandHandler`. The hosted relay uses this command after ARK acknowledges the mapped effect.
+
+```text
+cheat ScriptCommand IcePackAnnounce,12345,You're frozen, brave survivor!
+```
+
+| Field | Example |
+| --- | --- |
+| Command name | `IcePackAnnounce` |
+| Specimen Implant ID | `12345` |
+| Message | `You're frozen, brave survivor!` |
+
+### Look up the controller by implant ID
+
+Create `IcePack_FindAnnouncementController` using the controller lookup from `IcePack_FindEffectSurvivor`. Loop over **ShooterPlayerController** instances and compare each **Linked Player ID String** to the supplied ID. Count exact matches and return the saved controller only when the loop completes with one match and a valid controller. Use the controller directly so a missing pawn, such as after **Kill player**, can still leave a valid notification target.
+
+### White execution path
+
+1. In `IcePack_OnScriptCommand`, route the new case through the existing server and command authorization checks. Use the command-name switch before the four-field check for `IcePackEffect`.
+2. From the `IcePackAnnounce` pin, add a **Branch** whose condition is the **AND** of both **Split → Return Value** Booleans and a **Len** check for a message of 1–200 characters.
+3. On **True**, call `IcePack_FindAnnouncementController` with the ID from the second split. Run **Is Valid** on the returned **Controller**.
+4. From the valid controller, drag off the **ShooterPlayerController** reference and search for **Client Server Notification**. Connect the valid execution output to that call. End the branch if parsing or lookup fails. The DevKit build and multiplayer test confirm whether the client node is exposed and renders the message. [ASA controller notification signature](https://arkserverapi.wiki/asa/struct_a_shooter_player_controller.html)
+
+### Data connections
+
+1. On the first **Split**, use the original **Event Custom String** as the input, `,` as the delimiter, and **From Start**. Its **Left** output is the command name and its **Right** output is the remaining string.
+2. On the second **Split**, use the first split’s **Right** output and the same delimiter and direction. Wire its **Left** output to **SurvivorId**. The second split’s **Right** output is the entire message, including any additional commas.
+3. Wire the found **Controller** into **Target** and the message into **Message Text**. Start with a white message color, display scale `1.0`, and display time `3.0` seconds. Leave optional icon and sound pins empty.
+
+### Verify before cooking
+
+1. Run a two-client PIE session and use each player’s actual implant ID. Send the command to survivor A and confirm it appears only on A’s HUD. Switch the ID to survivor B and repeat.
+2. Use an unmatched ID and then an empty message. Confirm both clients stay clear. Use a message containing a comma and verify the full text appears.
+3. Cook the updated mod, update the test server, and repeat the two-survivor check over Nitrado RCON before enabling the website feature.
+4. Also test the HUD during respawn if you plan to attach an announcement to **Kill player**.

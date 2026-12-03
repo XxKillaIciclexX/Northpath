@@ -33,6 +33,7 @@ const streamRewardsMigration = new URL('../supabase/migrations/20261130000100_ad
 const likeThresholdsMigration = new URL('../supabase/migrations/20261130000200_add_like_reward_thresholds.sql', import.meta.url);
 const savedRuleTestsMigration = new URL('../supabase/migrations/20261201000100_add_saved_rule_tests.sql', import.meta.url);
 const simulatorDeliveryMigration = new URL('../supabase/migrations/20261201000200_add_tikfinity_simulator_delivery.sql', import.meta.url);
+const effectAnnouncementsMigration = new URL('../supabase/migrations/20261203000200_add_effect_announcements.sql', import.meta.url);
 const site = 'https://northpath.test';
 const fixtureKey = 'fixture-service-role';
 const env = {
@@ -162,6 +163,7 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   await db.exec(await readFile(likeThresholdsMigration, 'utf8'));
   await db.exec(await readFile(savedRuleTestsMigration, 'utf8'));
   await db.exec(await readFile(simulatorDeliveryMigration, 'utf8'));
+  await db.exec(await readFile(effectAnnouncementsMigration, 'utf8'));
   const supported = await db.query("select public.icepack_effective_rewards('all_supported', array[]::text[]) as ids");
   assert.deepEqual(supported.rows[0].ids, rewardCatalog.map(entry => entry.id));
   const reviewed = JSON.parse(await readFile(new URL('../companion/src/reviewed-catalog.json', import.meta.url), 'utf8'));
@@ -181,6 +183,10 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   await assert.rejects(db.transaction(async tx => {
     await tx.exec('set local role authenticated');
     await tx.query("select public.icepack_relay_dashboard($1,'test')", [owner]);
+  }), /permission denied/);
+  await assert.rejects(db.transaction(async tx => {
+    await tx.exec('set local role anon');
+    await tx.query("select public.icepack_claim_effect_announcement($1,$2,$3,'effect:freeze','private')", [streamer, owner, outsider]);
   }), /permission denied/);
 
   const commands = [];
@@ -872,6 +878,9 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   assert.equal(commands.at(-1), 'ScriptCommand IcePackSpawn,Pyromane,25,12345');
 
   draft.rules.push({ giftId: '5655', giftName: 'Rose', enabled: true, action: { ...stone, quantity: 12 } });
+  const message = "You're frozen, brave survivor!";
+  draft.rules.push({ giftId: '8843', giftName: 'Freeze', enabled: true, action: { ...freeze, announcement: message } },
+    { giftId: '8844', enabled: true, action: { ...freeze, announcement: 'Invalid\nmessage' } });
   const revisionForSimulator = await saveDraft();
   assert.equal((await api('streamer-token', 'dashboard')).body.savedRules, undefined);
   assert.equal((await deliver({ serverId, requestId: crypto.randomUUID(), ruleTrigger: '5655', ruleRevision: revisionForSimulator })).status, 400);
@@ -884,7 +893,9 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   assert.equal(simulator.revision, revisionForSimulator);
   assert.ok(simulator.rules.some(rule => rule.triggerId === '5655' && rule.label === 'Rose'));
   assert.ok(simulator.rules.some(rule => rule.triggerId === 'event:like:50' && rule.label === 'Every 50 likes'));
-  assert.ok(!simulator.rules.some(rule => ['8823','8840','8841'].includes(rule.triggerId)));
+  assert.ok(simulator.rules.some(rule => rule.triggerId === '8843' && rule.label === 'Freeze'));
+  assert.ok(!JSON.stringify(simulator).includes(message));
+  assert.ok(!simulator.rules.some(rule => ['8823','8840','8841','8844'].includes(rule.triggerId)));
   const simulatorRequest = triggerId => ({ serverId, triggerId, revision: revisionForSimulator, survivorId: '12345', requestId: crypto.randomUUID() });
   const simulate = (input, secret = pairingSecret, origin) => fetch('http://127.0.0.1:' + port + '/v1/simulator-reward', {
     method: 'POST', headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json', ...(origin && { Origin: origin }) },
@@ -916,4 +927,40 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
     assert.equal((await sendSaved(giftGrant)).status, 200);
     assert.deepEqual(commands.slice(before + count), simulatorCommands);
   }
+
+  const effectCommand = 'ScriptCommand IcePackEffect,freeze,3,12345';
+  const messageCommand = 'ScriptCommand IcePackAnnounce,12345,' + message;
+  const effectReceipt = { state: 'acknowledged', rewardId: 'effect:freeze:3', acknowledged: 1, total: 1 };
+  const announced = simulatorRequest('8843');
+  await db.exec("update public.icepack_relay_deliveries set created_at = clock_timestamp() - interval '2 hours'");
+  let before = commands.length;
+  const simulatorResponse = await simulate(announced);
+  assert.equal(simulatorResponse.status, 200);
+  assert.deepEqual(await simulatorResponse.json(), effectReceipt);
+  assert.deepEqual(commands.slice(before), [effectCommand, messageCommand]);
+  assert.equal((await simulate(announced)).status, 409);
+  assert.deepEqual(commands.slice(before), [effectCommand, messageCommand]);
+
+  await liftCooldown();
+  assert.equal(await authorizeSaved(giftGrant, '8844', 'invalid announcement'), 'ignored');
+  assert.equal(await authorizeSaved(giftGrant, '8843', 'live announcement'), 'ready');
+  before = commands.length;
+  const liveResponse = await sendSaved(giftGrant);
+  assert.equal(liveResponse.status, 200);
+  assert.deepEqual(await liveResponse.json(), effectReceipt);
+  assert.deepEqual(commands.slice(before), [effectCommand, messageCommand]);
+
+  await liftCooldown();
+  assert.equal(await authorizeSaved(giftGrant, '8843', 'permission changed before announcement'), 'ready');
+  before = commands.length;
+  const effectSent = new Promise(resolve => {
+    pauseAfterCommand = () => new Promise(release => { releaseCommand = release; resolve(); });
+  });
+  const delivery = sendSaved(giftGrant);
+  await Promise.race([effectSent, delivery.then(() => assert.fail('The effect did not reach RCON.'))]);
+  try {
+    assert.equal((await saveWhitelist(['rose-stone'])).status, 200);
+  } finally { pauseAfterCommand = undefined; releaseCommand(); }
+  assert.deepEqual(await (await delivery).json(), effectReceipt);
+  assert.deepEqual(commands.slice(before), [effectCommand]);
 });
