@@ -16,7 +16,7 @@ npm run build
 npm run preview -- --host 127.0.0.1 --port 4173 --strictPort
 ```
 
-Open `http://127.0.0.1:4173/companion`. From the homepage, **Open Companion preview** in the Ice Pack Companion section takes you to the same dashboard.
+Open `http://127.0.0.1:4173/companion`. **Set up Companion** in the homepage's Ice Pack Companion section opens Connections.
 
 1. Under **ARK catalog**, expect **537 creatures · 1954 items** in the total. **Base Game + Free Expansions** is selected by default and shows 381 creatures or 1,414 items and resources. **Next page** advances the results.
 2. Search for **Maeguana** under Dinosaurs and **Egg Incubator** under Items. Select **Lost Colony · Paid** and find **Desmodus** under Dinosaurs. Its card should show the paid pack label and **Verified reference**.
@@ -40,7 +40,9 @@ The streamer installer includes Node.js, the ARK engine, direct TikFinity Deskto
 
 Build the installer from the release commit. Attach the `.exe` and its `.exe.sha256` file to a GitHub prerelease in this repository. Use the tag `streamer-v5.11-win-x64` for v5.11 and the matching `streamer-v<version>-win-x64` tag for later releases. Verify both assets open after publication. The assets on a published release in this repository are public.
 
-In Bolt, set `VITE_ICEPACK_WINDOWS_DOWNLOAD_ENABLED=true` and publish the matching website version once its GitHub release is published. Streamers can use **Download for Windows** on the Ice Pack Companion homepage section or in **Companion → Connections** before pairing. To turn off the website links, set the variable to `false` and publish again.
+Publish `development` from Bolt. **Download for Windows** is available on the homepage's Ice Pack Companion section and under **Companion → Connections** before pairing. If an older Bolt build set `VITE_ICEPACK_WINDOWS_DOWNLOAD_ENABLED=false`, remove that override or set it to `true`. Publish only after verifying the installer and checksum links in Preview. The website pins a published installer in `src/lib/windows-companion-download.ts`, so an in-progress Windows version does not replace the current download.
+
+For a new streamer, share [Companion Connections](https://northpath.ai/companion/#connections). The checklist uses the account's Windows connection, server access, and saved draft. Follow it through the first TikFinity simulation. Windows Operations Center's **Gift source** shows the result, and the streamer confirms the reward in ARK.
 
 From v5.10 onward, Operations Center checks for newer published Streamer versions on launch. If an update is available, stop Companion and select **Install update** under **Windows updates**. Companion downloads and verifies setup, then opens it. In v5.11 setup, leave **Open Ice Pack Companion** selected and click **Finish**. The installer replaces the app files and retains the separate data folder. Users on v5.9 and earlier need to run a current Streamer setup once to get the updater. Existing installations can run setup after stopping Companion and closing Operations Center.
 

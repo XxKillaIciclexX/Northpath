@@ -1,7 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { Download } from 'lucide-react';
-import { windowsCompanionDownload } from '../lib/windows-companion-download';
 
 type Device = {
   seen_at: string | null;
@@ -12,32 +10,48 @@ type Device = {
   survivor_configured: boolean | null;
 };
 
-export default function CompanionConnections({ client, userId }: { client: SupabaseClient; userId: string }) {
+export function useCompanionDevice(client: SupabaseClient, userId: string) {
   const [device, setDevice] = useState<Device | null>();
   const [statusError, setStatusError] = useState(false);
-  const [code, setCode] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ text: string; error?: boolean }>();
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const refreshDevice = useCallback(() => setRefreshVersion(version => version + 1), []);
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     let timer: number;
     const refresh = async () => {
-      const { data, error } = await client.from('companion_devices')
-        .select('seen_at, engine_online, preview_ready, preview_state, preview_updated_at, survivor_configured')
-        .eq('user_id', userId).abortSignal(signal).maybeSingle<Device>();
-      if (signal.aborted) return;
-      setStatusError(Boolean(error));
-      setDevice(error ? undefined : data);
-      timer = window.setTimeout(() => void refresh(), 2500);
+      try {
+        const { data, error } = await client.from('companion_devices')
+          .select('seen_at, engine_online, preview_ready, preview_state, preview_updated_at, survivor_configured')
+          .eq('user_id', userId).abortSignal(signal).maybeSingle<Device>();
+        if (signal.aborted) return;
+        if (error) throw error;
+        setStatusError(false);
+        setDevice(data);
+      } catch {
+        if (signal.aborted) return;
+        setStatusError(true);
+        setDevice(undefined);
+      } finally {
+        if (!signal.aborted) timer = window.setTimeout(() => void refresh(), 2500);
+      }
     };
     void refresh();
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [client, userId, refreshVersion]);
 
   const online = Boolean(device?.seen_at && Date.now() - Date.parse(device.seen_at) < 25_000);
+  return { device, setDevice, statusError, online, refreshDevice };
+}
+
+export default function CompanionConnections({ client, userId, connection }: {
+  client: SupabaseClient; userId: string; connection: ReturnType<typeof useCompanionDevice>;
+}) {
+  const { device, setDevice, statusError, online, refreshDevice } = connection;
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ text: string; error?: boolean }>();
   const operationsCenter = typeof device?.survivor_configured === 'boolean';
   const requestPending = device?.preview_state === 'queued' || device?.preview_state === 'running';
   const inProgress = Boolean(requestPending && device?.preview_updated_at &&
@@ -64,7 +78,7 @@ export default function CompanionConnections({ client, userId }: { client: Supab
     } catch (error) {
       setMessage({ text: error instanceof Error ? error.message : 'The request failed.', error: true });
     } finally {
-      setRefreshVersion(version => version + 1);
+      refreshDevice();
       setBusy(false);
     }
   }
@@ -77,13 +91,7 @@ export default function CompanionConnections({ client, userId }: { client: Supab
 
   return <section className="panel max-w-xl p-5 md:p-6" aria-labelledby="windows-connection-title">
     <h2 id="windows-connection-title" className="font-semibold text-white">Windows Companion</h2>
-    {windowsCompanionDownload && !device && <div className="mt-4 space-y-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <a className="btn btn-primary" href={windowsCompanionDownload.setup}><Download size={16} /> Download for Windows</a>
-        <a className="text-sm text-cyan-300 hover:underline" href={windowsCompanionDownload.checksum}>SHA-256</a>
-      </div>
-      <p className="text-sm text-slate-400">v{windowsCompanionDownload.version} · Windows x64. Run setup, then open Ice Pack Companion Streamer from Start.</p>
-    </div>}
+    {!device && !statusError && <p className="mt-3 text-sm text-slate-300">Start Companion in Operations Center before pairing.</p>}
     {statusError && <p className="mt-3 text-sm text-rose-200" role="alert">Could not read the Windows connection. Check that the Companion device migration is applied.</p>}
     {device && <div className="mt-4 space-y-2 text-sm text-slate-300" aria-live="polite">
       <p>{online ? 'Windows app connected' : device.seen_at ? 'Windows app offline' : 'Waiting for the Windows app to check in'}</p>

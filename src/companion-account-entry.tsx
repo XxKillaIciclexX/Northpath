@@ -3,9 +3,10 @@ import { createRoot } from 'react-dom/client';
 import type { Session } from '@supabase/supabase-js';
 import App, { type AccountDraft, type AccountDraftPanelProps } from '../companion/src/App';
 import type { TikTokGiftCatalog } from '../companion/src/GiftLibrary';
-import CompanionConnections from './components/CompanionConnections';
 import RelayRegistry from './components/RelayRegistry';
+import StreamerConnections from './components/StreamerConnections';
 import WebsiteAccount from './components/WebsiteAccount';
+import WindowsDownload from './components/WindowsDownload';
 import { websiteAuth } from './lib/website-auth';
 import { relay } from './lib/relay-client';
 import '../companion/src/index.css';
@@ -148,10 +149,14 @@ function AccountWorkspace({ client }: { client: Client }) {
   if (session === undefined) return <p role="status" className="p-8">Opening your Companion workspace…</p>;
   return <App key={session?.user.id ?? 'guest'} accountId={session?.user.id} accountControl={<WebsiteAccount />}
     loadGiftCatalog={token && relayUrl ? loadGiftCatalog : undefined}
-    connectionsPanel={websiteLinkEnabled || relayUrl ? (session ? <>
-      {websiteLinkEnabled && <CompanionConnections client={client} userId={session.user.id} />}
-      {relayUrl && <RelayRegistry token={session.access_token} relayUrl={relayUrl} />}
-    </> : <p className="text-sm text-slate-300">Sign in to manage your Companion connections.</p>) : undefined}
+    renderConnections={openPage => session && websiteLinkEnabled
+      ? <StreamerConnections client={client} userId={session.user.id} token={session.access_token} relayUrl={relayUrl}
+          showSetup={accountDraftsEnabled} openPage={openPage} />
+      : <div className="space-y-4">
+        <WindowsDownload />
+        {session && relayUrl && <RelayRegistry token={session.access_token} relayUrl={relayUrl} />}
+        {!session && <p className="text-sm text-slate-300">Sign in to pair the Windows app and request ARK server access.</p>}
+      </div>}
     renderAccountDrafts={accountDraftsEnabled ? (props => session ? <AccountDrafts {...props} client={client} user={session.user} /> : <>
       <h2 className="font-semibold text-white">Account draft</h2>
       <p className="mt-2 text-sm text-slate-300">Sign in to save Gift Rules and Kits to your Northpath account.</p>

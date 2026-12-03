@@ -44,7 +44,7 @@ export type AccountDraftPanelProps = {
 type AppProps = {
   accountId?: string;
   accountControl?: ReactNode;
-  connectionsPanel?: ReactNode;
+  renderConnections?: (openPage: (page: 'rules' | 'settings') => void) => ReactNode;
   loadGiftCatalog?: GiftCatalogLoader;
   renderAccountDrafts?: (props: AccountDraftPanelProps) => ReactNode;
 };
@@ -259,7 +259,7 @@ function ActionEditor({ value, onChange, kits, allowKit = true }: { value: Actio
   </div>;
 }
 
-function App({ accountId, accountControl, connectionsPanel, loadGiftCatalog, renderAccountDrafts }: AppProps) {
+function App({ accountId, accountControl, renderConnections, loadGiftCatalog, renderAccountDrafts }: AppProps) {
   const storageKey = accountId ? `${STORAGE_KEY}.account.${accountId}` : STORAGE_KEY;
   const [config, setConfig] = useState(() => loadConfig(storageKey));
   const [page, setPage] = useState<Page>(() => !standalonePreview && window.location.hash === '#connections' ? 'connections' : 'overview');
@@ -643,7 +643,7 @@ function App({ accountId, accountControl, connectionsPanel, loadGiftCatalog, ren
         </>}
         {!localServicesEnabled && page === 'connections' && <>
           <SectionTitle title="Connections" subtitle="Connect the Windows Companion to your Northpath account."/>
-          {connectionsPanel ?? <Card className="max-w-xl">
+          {renderConnections?.(next => { changePage(next); window.scrollTo(0, 0); }) ?? <Card className="max-w-xl">
             <h2 className="font-semibold text-white">Windows pilot</h2>
             <ol className="mt-3 list-inside list-decimal space-y-2 text-sm text-slate-300">
               <li>Start <strong>Ice Pack Companion Pilot 5.6</strong> from the Windows Start menu.</li>

@@ -34,7 +34,8 @@ type Dashboard = {
   results: Server[];
   savedKits?: SavedKit[];
 };
-type Props = { token: string; relayUrl: string };
+export type RegistryStatus = Pick<Dashboard, 'canRegister' | 'linked'> | null | undefined;
+type Props = { token: string; relayUrl: string; onStatus?: (status: RegistryStatus) => void };
 
 const deliveryLabels: Record<DeliveryState, string> = {
   pending: 'Preparing', sending: 'Sending', cancelled: 'Cancelled',
@@ -442,13 +443,15 @@ function HostedRewardTest({ server, kits, busy, send }: {
   </div>;
 }
 
-export default function RelayRegistry({ token, relayUrl }: Props) {
+export default function RelayRegistry({ token, relayUrl, onStatus }: Props) {
   const [dashboard, setDashboard] = useState<Dashboard>();
   const [search, setSearch] = useState('');
   const [searched, setSearched] = useState('');
   const [serverId, setServerId] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ text: string; error?: boolean }>({ text: 'Loading the server registry…' });
+
+  useEffect(() => { onStatus?.(dashboard ?? (status.error ? null : undefined)); }, [dashboard, status.error, onStatus]);
 
   useEffect(() => {
     const controller = new AbortController();
