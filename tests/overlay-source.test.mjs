@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readOverlayHash, starterOverlay } from '../src/overlays/model.ts';
-import { buildRewardTiles, chosenBoardRules, defaultBoard } from '../src/overlays/reward-board-model.ts';
-import { wikilyArtwork, wikilyImageUrl } from '../src/overlays/wikily-artwork.ts';
+import { buildRewardTiles, chosenBoardRules, defaultBoard, parseBoardSettings } from '../src/overlays/reward-board-model.ts';
+import { wikilyArtwork } from '../src/overlays/wikily-artwork.ts';
+import { wikilyImageUrl } from '../src/overlays/wikily-image-url.ts';
+import catalog from '../companion/src/reviewed-catalog.json' with { type: 'json' };
+import wikilyIndex from '../src/overlays/wikily-reward-artwork.json' with { type: 'json' };
 
 const hash = (style, extra = {}) => '#' + new URLSearchParams({ v: '1', style: JSON.stringify(style), ...extra });
+const catalogArtwork = rule => wikilyArtwork(rule.reward, rule.catalogId).image;
 
 test('the browser source preserves text and ignores fields outside its versioned format', () => {
   const style = { ...starterOverlay.style, title: 'The North Pack 🎮 #1', subtitle: 'ARK & friends', token: 'discard me' };
@@ -55,7 +59,7 @@ test('reward images match by catalog ID and retain the emoji fallback in OBS', (
   assert.ok(dodo.image.endsWith('dodo_character_bp_c.webp'));
   assert.equal(wikilyArtwork('dinosaur', 'Stone').image, undefined);
   const settings = { ...defaultBoard, tiles: [{ id: 'rose', artwork: '💎', useWikily: true }] };
-  const [tile] = buildRewardTiles([rule], settings);
+  const [tile] = buildRewardTiles([rule], settings, undefined, catalogArtwork);
   assert.equal(tile.rewardImage, art.image);
   assert.equal(tile.artwork, '💎');
   const board = { position: 'center', scale: 100, columns: 5, tiles: [tile] };
@@ -66,6 +70,39 @@ test('reward images match by catalog ID and retain the emoji fallback in OBS', (
   assert.equal(buildRewardTiles([rule], manual)[0].rewardImage, dodo.image);
   manual.tiles[0].useWikily = false;
   assert.equal(buildRewardTiles([rule], manual)[0].rewardImage, undefined);
+});
+
+test('the artwork snapshot maps verified rewards to Wikily pages and valid media', () => {
+  for (const [kind, reward] of [['items', 'item'], ['dinosaurs', 'dinosaur']]) {
+    const verifiedIds = new Set(catalog[kind].filter(entry => entry.enabled && entry.verified && entry.blueprint).map(entry => entry.id));
+    for (const id of Object.keys(wikilyIndex[kind])) {
+      assert.ok(verifiedIds.has(id), id);
+      const { page, image } = wikilyArtwork(reward, id);
+      assert.match(page, new RegExp(`^https://wikily\\.gg/ark-survival-ascended/${kind}/[a-z0-9-]+$`));
+      assert.ok(image, id);
+      assert.equal(wikilyImageUrl(image), image, id);
+    }
+  }
+  assert.equal(wikilyArtwork('item', '__proto__').image, undefined);
+  assert.ok(wikilyArtwork('item', 'ElectricalGenerator').page.endsWith('/power-generator'));
+  assert.ok(wikilyArtwork('dinosaur', 'WoollyRhino').image.endsWith('rhino_character_bp_c.webp'));
+  assert.ok(wikilyArtwork('dinosaur', 'TekRex').image.endsWith('bionicrex_character_bp_c.webp'));
+  assert.ok(wikilyArtwork('dinosaur', 'Aureliax').image.endsWith('snowdragon_character_bp_c.webp'));
+});
+
+test('a board-wide artwork default respects tile overrides and missing images', () => {
+  const rule = { id: 'rose', trigger: 'gift', triggerLabel: 'Rose', title: 'Stone', reward: 'item', catalogId: 'Stone',
+    detail: '', quantity: 5, artworkHint: 'Stone Resources' };
+  const rules = [rule, { ...rule, id: 'custom' }, { ...rule, id: 'emoji' }, { ...rule, id: 'missing', catalogId: 'unknown' }];
+  const settings = parseBoardSettings({ ...defaultBoard, preferWikily: true,
+    tiles: [{ id: 'custom', artwork: '💎' }, { id: 'emoji', artwork: '', useWikily: false }] });
+  const [automatic, custom, emoji, missing] = buildRewardTiles(rules, settings, undefined, catalogArtwork);
+  assert.equal(automatic.rewardImage, catalogArtwork(rule));
+  assert.equal(custom.rewardImage, undefined);
+  assert.equal(custom.artwork, '💎');
+  assert.equal(emoji.rewardImage, undefined);
+  assert.equal(missing.rewardImage, undefined);
+  assert.ok(missing.artwork);
 });
 
 test('Wikily media links are normalized and other image hosts are rejected', () => {

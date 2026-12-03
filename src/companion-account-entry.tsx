@@ -1,4 +1,4 @@
-import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, StrictMode, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Session } from '@supabase/supabase-js';
 import App, { type AccountDraft, type AccountDraftPanelProps } from '../companion/src/App';
@@ -7,10 +7,12 @@ import RelayRegistry from './components/RelayRegistry';
 import StreamerConnections from './components/StreamerConnections';
 import WebsiteAccount from './components/WebsiteAccount';
 import WindowsDownload from './components/WindowsDownload';
-import OverlayBuilder from './overlays/OverlayBuilder';
 import { websiteAuth } from './lib/website-auth';
 import { relay } from './lib/relay-client';
 import '../companion/src/index.css';
+
+const OverlayBuilder = lazy(() => import('./overlays/OverlayBuilder'));
+const overlayLoading = <p role="status" className="p-8">Loading the overlay builder…</p>;
 
 type Client = NonNullable<typeof websiteAuth>;
 type DraftOperation = 'load' | 'save';
@@ -151,8 +153,9 @@ function AccountWorkspace({ client }: { client: Client }) {
   if (session === undefined) return <p role="status" className="p-8">Opening your Companion workspace…</p>;
   const giftCatalog = token && relayUrl ? loadGiftCatalog : undefined;
   return <App key={session?.user.id ?? 'guest'} accountId={session?.user.id} accountControl={<WebsiteAccount />}
-    renderOverlays={(rules, openRules, region) => <OverlayBuilder workspaceId={session?.user.id} rules={rules} openRules={openRules}
-      region={region} loadGiftCatalog={giftCatalog} />}
+    renderOverlays={(rules, openRules, region) => <Suspense fallback={overlayLoading}>
+      <OverlayBuilder workspaceId={session?.user.id} rules={rules} openRules={openRules} region={region} loadGiftCatalog={giftCatalog} />
+    </Suspense>}
     loadGiftCatalog={giftCatalog}
     renderConnections={openPage => session && websiteLinkEnabled
       ? <StreamerConnections client={client} userId={session.user.id} token={session.access_token} relayUrl={relayUrl}
@@ -171,5 +174,7 @@ function AccountWorkspace({ client }: { client: Client }) {
 
 createRoot(document.getElementById('root')!).render(<StrictMode>
   {websiteAuth && accountWorkspaceEnabled ? <AccountWorkspace client={websiteAuth} />
-    : <App renderOverlays={(rules, openRules, region) => <OverlayBuilder rules={rules} openRules={openRules} region={region} />} />}
+    : <App renderOverlays={(rules, openRules, region) => <Suspense fallback={overlayLoading}>
+      <OverlayBuilder rules={rules} openRules={openRules} region={region} />
+    </Suspense>} />}
 </StrictMode>);

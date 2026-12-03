@@ -7,6 +7,7 @@ import RewardBoardControls from './RewardBoardControls';
 import RewardBoardScene from './RewardBoardScene';
 import { getOverlayUrl, getRewardBoardUrl, loadOverlayProjects, motions, positions, sampleEvents, starterRewardBoard, templates, type OverlayProject, type OverlayStyle, type SampleEvent } from './model';
 import { buildRewardTiles, chosenBoardRules, defaultBoard } from './reward-board-model';
+import { wikilyArtwork } from './wikily-artwork';
 import './overlay-builder.css';
 
 const projectLimit = 30;
@@ -41,7 +42,7 @@ export default function OverlayBuilder({ workspaceId = 'guest', rules, openRules
   const currentArtwork = giftArtwork && giftArtwork.region === lookupRegion && giftArtwork.load === loadGiftCatalog && giftArtwork.attempt === giftAttempt
     ? giftArtwork : undefined;
   const loadingArtwork = Boolean(lookupRegion && !currentArtwork);
-  const tiles = buildRewardTiles(chosen, board, currentArtwork?.images ?? undefined);
+  const tiles = buildRewardTiles(chosen, board, currentArtwork?.images ?? undefined, rule => wikilyArtwork(rule.reward, rule.catalogId).image);
   const missingArtwork = giftCount - tiles.filter(tile => tile.giftImage).length;
   const scene = { position: style.position, scale: style.scale, columns: board.columns, tiles };
   const source = isBoard ? (chosen.length && !loadingArtwork ? getRewardBoardUrl(scene) : '') : getOverlayUrl(style);

@@ -1,11 +1,11 @@
 import type { OverlayRule } from '../../companion/src/App';
-import { wikilyArtwork, wikilyImageUrl } from './wikily-artwork.ts';
+import { wikilyImageUrl } from './wikily-image-url.ts';
 
 export const boardLimit = 10;
 export const boardTones = { ember: 'Ember', rose: 'Pink', violet: 'Violet', blue: 'Blue', lime: 'Lime', gold: 'Gold' };
 export type BoardTone = keyof typeof boardTones;
 export type TileSettings = { id: string; artwork: string; tone?: BoardTone; useWikily?: boolean; wikilyUrl?: string };
-export type BoardSettings = { columns: number; ruleIds: string[] | null; tiles: TileSettings[] };
+export type BoardSettings = { columns: number; ruleIds: string[] | null; tiles: TileSettings[]; preferWikily?: boolean };
 export type RewardTile = { trigger: string; badge: string; giftImage?: string; artwork: string; rewardImage?: string;
   title: string; detail: string; quantity?: number; tone: BoardTone };
 export const defaultBoard: BoardSettings = { columns: 5, ruleIds: null, tiles: [] };
@@ -38,8 +38,9 @@ function tikTokGiftImage(value: unknown): string | undefined {
 
 export function parseBoardSettings(value: unknown): BoardSettings | null {
   if (!value || typeof value !== 'object') return null;
-  const { columns, ruleIds, tiles } = value as Record<string, unknown>;
+  const { columns, ruleIds, tiles, preferWikily } = value as Record<string, unknown>;
   if (typeof columns !== 'number' || ![2, 3, 4, 5].includes(columns) || !Array.isArray(tiles) || tiles.length > 100 ||
+      (preferWikily !== undefined && typeof preferWikily !== 'boolean') ||
       (ruleIds !== null && (!Array.isArray(ruleIds) || ruleIds.length > boardLimit ||
         !ruleIds.every(id => typeof id === 'string' && id.length <= 160)))) return null;
   const checkedTiles: TileSettings[] = [];
@@ -49,7 +50,7 @@ export function parseBoardSettings(value: unknown): BoardSettings | null {
         (row.wikilyUrl !== undefined && (typeof row.wikilyUrl !== 'string' || row.wikilyUrl.length > 1024))) return null;
     checkedTiles.push({ id: row.id, artwork: row.artwork, tone: row.tone, useWikily: row.useWikily, wikilyUrl: row.wikilyUrl });
   }
-  return { columns, ruleIds: ruleIds === null ? null : [...new Set<string>(ruleIds)], tiles: checkedTiles };
+  return { columns, ruleIds: ruleIds === null ? null : [...new Set<string>(ruleIds)], tiles: checkedTiles, preferWikily };
 }
 
 export function chosenBoardRules(rules: OverlayRule[], settings: BoardSettings) {
@@ -57,16 +58,21 @@ export function chosenBoardRules(rules: OverlayRule[], settings: BoardSettings) 
   return rules.filter(rule => ids?.has(rule.id) ?? true).slice(0, boardLimit);
 }
 
-export function buildRewardTiles(rules: OverlayRule[], settings: BoardSettings, images?: ReadonlyMap<string, string>): RewardTile[] {
+export function usesWikily(board: BoardSettings, tile?: TileSettings) {
+  return tile?.useWikily ?? (Boolean(board.preferWikily) && !tile?.artwork.trim());
+}
+
+export function buildRewardTiles(rules: OverlayRule[], settings: BoardSettings, giftImages?: ReadonlyMap<string, string>,
+  catalogImage?: (rule: OverlayRule) => string | undefined): RewardTile[] {
   const overrides = new Map(settings.tiles.map(tile => [tile.id, tile]));
   return rules.map((rule, index) => {
     const override = overrides.get(rule.id);
     const badge = rule.trigger === 'gift' ? '' : triggerBadges[rule.trigger];
-    const giftImage = rule.trigger === 'gift' && rule.giftId ? tikTokGiftImage(images?.get(rule.giftId)) : undefined;
+    const giftImage = rule.trigger === 'gift' && rule.giftId ? tikTokGiftImage(giftImages?.get(rule.giftId)) : undefined;
     const artwork = rule.reward === 'kit' ? '🎒' : rule.reward === 'effect' ? playerIcons.get(rule.artworkHint) ?? '⚡'
       : catalogArtwork.find(([pattern]) => pattern.test(rule.artworkHint))?.[1] ?? (rule.reward === 'dinosaur' ? '🦕' : '📦');
-    const rewardImage = override?.useWikily
-      ? wikilyImageUrl(override.wikilyUrl?.trim() || wikilyArtwork(rule.reward, rule.catalogId).image) : undefined;
+    const rewardImage = usesWikily(settings, override)
+      ? wikilyImageUrl(override?.wikilyUrl?.trim() || catalogImage?.(rule)) : undefined;
     return { trigger: rule.triggerLabel.slice(0, 42), badge, ...(giftImage && { giftImage }), title: rule.title.slice(0, 52), detail: rule.detail.slice(0, 42),
       artwork: override?.artwork.trim() || artwork, ...(rewardImage && { rewardImage }), quantity: rule.quantity, tone: override?.tone ?? tones[index % tones.length] };
   });
