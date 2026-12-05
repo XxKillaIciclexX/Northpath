@@ -54,13 +54,13 @@ The streamer installer includes Node.js, the ARK engine, direct TikFinity Deskto
 
 ### Distribute the Windows Streamer build
 
-Build the installer from the release commit. Attach the `.exe` and its `.exe.sha256` file to a GitHub prerelease in this repository. Use the tag `streamer-v5.11-win-x64` for v5.11 and the matching `streamer-v<version>-win-x64` tag for later releases. Verify both assets open after publication. The assets on a published release in this repository are public.
+Build the installer from the release commit. Attach the `.exe` and its `.exe.sha256` file to a GitHub prerelease in this repository. Use the tag `streamer-v5.12-win-x64` for v5.12 and the matching `streamer-v<version>-win-x64` tag for later releases. Verify both assets open after publication. The assets on a published release in this repository are public.
 
-Publish `development` from Bolt. **Download for Windows** is available on the homepage's Ice Pack Companion section and under **Companion → Connections** before pairing. If an older Bolt build set `VITE_ICEPACK_WINDOWS_DOWNLOAD_ENABLED=false`, remove that override or set it to `true`. Publish only after verifying the installer and checksum links in Preview. The website pins a published installer in `src/lib/windows-companion-download.ts`, so an in-progress Windows version does not replace the current download.
+Publish `development` from Bolt. **Download for Windows** is available on the homepage's Ice Pack Companion section and under **Companion → Connections** before pairing. If an older Bolt build set `VITE_ICEPACK_WINDOWS_DOWNLOAD_ENABLED=false`, remove that override or set it to `true`. Publish only after verifying the installer and checksum links in Preview. The download version in `src/lib/windows-companion-download.ts` must match the GitHub tag and installer filename. The live website keeps its current link until Bolt publishes the new build.
 
 For a new streamer, share [Companion Connections](https://northpath.ai/companion/#connections). The checklist uses the account's Windows connection, server access, and saved draft. Follow it through the first TikFinity simulation. Windows Operations Center's **Gift source** shows the result, and the streamer confirms the reward in ARK.
 
-From v5.10 onward, Operations Center checks for newer published Streamer versions on launch. If an update is available, stop Companion and select **Install update** under **Windows updates**. Companion downloads and verifies setup, then opens it. In v5.11 setup, leave **Open Ice Pack Companion** selected and click **Finish**. The installer replaces the app files and retains the separate data folder. Users on v5.9 and earlier need to run a current Streamer setup once to get the updater. Existing installations can run setup after stopping Companion and closing Operations Center.
+From v5.10 onward, Operations Center checks for newer published Streamer versions on launch. If an update is available, stop Companion and select **Install update** under **Windows updates**. Companion downloads and verifies setup, then opens it. In the setup wizard, leave **Open Ice Pack Companion** selected and click **Finish**. The installer replaces the app files and retains the separate data folder. Users on v5.9 and earlier need to run a current Streamer setup once to get the updater. Existing installations can run setup after stopping Companion and closing Operations Center.
 
 ### Build the clean-PC test installer
 
@@ -72,11 +72,11 @@ git pull --ff-only origin development
 node .\scripts\Build-IcePackPilotSetup.mjs --local --streamer
 ```
 
-The builder uses the verified ARK engine ZIP already in `%LOCALAPPDATA%\IcePackCompanion\releases`. Use `--engine "C:\path\to\engine-source.zip"` if you moved it. It writes `IcePackCompanionStreamer-5.11-win-x64-Setup.exe` and its SHA-256 file under `%USERPROFILE%\Downloads\IcePackCompanionStreamer`. Copy both to the test PC.
+The builder uses the verified ARK engine ZIP already in `%LOCALAPPDATA%\IcePackCompanion\releases`. Use `--engine "C:\path\to\engine-source.zip"` if you moved it. It writes `IcePackCompanionStreamer-5.12-win-x64-Setup.exe` and its SHA-256 file under `%USERPROFILE%\Downloads\IcePackCompanionStreamer`. Copy both to the test PC.
 
 ### Test first launch and gift delivery
 
-1. Compare `Get-FileHash -Algorithm SHA256 .\IcePackCompanionStreamer-5.11-win-x64-Setup.exe` with the SHA-256 file. Run the verified setup. Leave **Open Ice Pack Companion** selected and click **Finish**. On a PC with an older Companion installation, stop its services before starting this one.
+1. Compare `Get-FileHash -Algorithm SHA256 .\IcePackCompanionStreamer-5.12-win-x64-Setup.exe` with the SHA-256 file. Run the verified setup. Leave **Open Ice Pack Companion** selected and click **Finish**. On a PC with an older Companion installation, stop its services before starting this one.
 2. Click **Start Companion**. Verify the engine and bridge report **Responding** and the button turns red and reads **Stop Companion**. Click **Set Survivor ID** and enter your numeric Specimen Implant ID. Ask the server owner to approve your streamer account in Northpath's server registry for hosted rewards.
 3. Click **Open dashboard** and sign in. Click **Copy website pairing code**, paste it into Northpath **Connections**, and select **Pair Windows app**. Confirm that the website shows the app and engine connected and the survivor linked.
 4. Save an enabled Rose rule for **5 Stone** to your Northpath account. In the Windows app, click **Enable account sync** and wait for the app to report the saved rules are applied. The sync button should read **Disable account sync**.
@@ -89,7 +89,7 @@ Get-NetTCPConnection -State Listen -LocalPort 3210,3212,8832 -ErrorAction Silent
 
 To test uninstall, stop Companion and close the app. Remove **Ice Pack Companion Streamer** in **Settings → Apps → Installed apps**. Verify the Start menu shortcut disappears and user data remains under `%LOCALAPPDATA%\IcePackCompanionStreamer\data`. Reinstall the same setup to verify it can reuse that data.
 
-To verify the v5.11 in-app upgrade, start with v5.10 and a linked survivor. Publish the v5.11 GitHub prerelease with both assets attached. In v5.10 Operations Center, stop Companion, click **Check for updates**, then click **Install update**. Leave **Open Ice Pack Companion** selected when you finish setup. Verify the v5.11 badge, your existing pairing, and the linked survivor. Start Companion and repeat the Rose simulator check. Bolt can keep serving the v5.10 download during this test. Publish the matching Bolt build once v5.11 is available on GitHub if you want new users to start on v5.11.
+To verify the v5.12 in-app upgrade, start with v5.11 and a linked survivor. Publish the v5.12 GitHub prerelease with both assets attached. In v5.11 Operations Center, stop Companion, click **Check for updates**, then click **Install update**. Leave **Open Ice Pack Companion** selected when you finish setup. Verify the v5.12 badge, your existing pairing, and the linked survivor. Start Companion and repeat the Rose simulator check. For the viewer-name test, follow the [private survivor announcement checklist](relay/README.md#test-private-survivor-announcements).
 
 ## Windows pilot setup
 

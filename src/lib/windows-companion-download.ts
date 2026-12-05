@@ -1,5 +1,5 @@
-// Keep this pinned to a published installer while newer desktop builds are in draft.
-const version = '5.11';
+// Publish this website build after both GitHub release assets are available.
+const version = '5.12';
 const file = `IcePackCompanionStreamer-${version}-win-x64-Setup.exe`;
 const releaseUrl = `https://github.com/XxKillaIciclexX/Northpath/releases/download/streamer-v${version}-win-x64`;
 
