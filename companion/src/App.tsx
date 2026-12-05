@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import rawCatalog from './catalog.json';
 import release from './icepack-release.json';
+import hostedTameIds from '../../relay/hosted-tames.json';
 import { describePlayerEffect, maxEffectAnnouncementLength, playerEffects, validEffectAnnouncementTemplate } from '../../relay/player-effects.mjs';
 
 const releaseLabel = `v${release.version.replace(/-alpha$/, ' Alpha')}`;
@@ -87,9 +88,10 @@ const entriesById = {
 const packLabel = (pack: CatalogPack) => pack.premium ? `${pack.name} · Paid` : pack.name;
 const matchesCatalogQuery = (entry: CatalogEntry, query: string) =>
   [entry.name, entry.id, entry.blueprint, entry.category, ...entry.tags].some(value => value?.toLowerCase().includes(query));
-const supportsHostedEntry = (kind: CatalogKind, entry: CatalogEntry) =>
-  entry.enabled && entry.verified && (kind === 'dinosaurs' || (entry.contentPack === 'base-game' && !!entry.blueprint));
-const hostedTames = new Set(['Dodo', 'Raptor', 'Rex', 'Parasaur']);
+const hostedTames = new Set(hostedTameIds);
+const supportsHostedEntry = (kind: CatalogKind, entry: CatalogEntry, tamed: boolean) =>
+  entry.enabled && entry.verified && (kind === 'dinosaurs' ? (!tamed || hostedTames.has(entry.id))
+    : (entry.contentPack === 'base-game' && !!entry.blueprint));
 const STORAGE_KEY = 'northpath.icepack.dashboard.v1';
 const defaultAction = (type: ActionType = 'dinosaur'): Action => ({
   type, catalogId: type === 'item' ? 'Stone' : 'Dodo', quantity: 1, level: 25, tamed: false, quality: 0, kitId: '', announcement: '',
@@ -224,13 +226,13 @@ const Card = ({ children, className = '' }: { children: ReactNode; className?: s
 const Label = ({ children }: { children: ReactNode }) => <label className="label">{children}</label>;
 const IconCircle = ({ children }: { children: ReactNode }) => <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-cyan-500/20 bg-cyan-500/10 text-cyan-300">{children}</div>;
 
-function CatalogPicker({ kind, value, onChange }: { kind: CatalogKind; value: string; onChange: (id: string) => void }) {
+function CatalogPicker({ kind, tamed, value, onChange }: { kind: CatalogKind; tamed: boolean; value: string; onChange: (id: string) => void }) {
   const [search, setSearch] = useState('');
   const [hostedOnly, setHostedOnly] = useState(false);
   const label = kind === 'items' ? 'Item' : 'Dinosaur';
   const query = search.trim().toLowerCase();
   const options = browseableCatalog[kind].filter(entry => entry.id === value ||
-    ((!hostedOnly || supportsHostedEntry(kind, entry)) && matchesCatalogQuery(entry, query)));
+    ((!hostedOnly || supportsHostedEntry(kind, entry, tamed)) && matchesCatalogQuery(entry, query)));
   const selectedEntry = entriesById[kind].get(value);
 
   return <div className="space-y-2">
@@ -248,9 +250,10 @@ function CatalogPicker({ kind, value, onChange }: { kind: CatalogKind; value: st
       })}
     </select>
     {!localServicesEnabled && selectedEntry && <p className="text-xs text-slate-400">
-      {supportsHostedEntry(kind, selectedEntry) ?
-        (kind === 'dinosaurs' ? 'Wild spawns are subject to owner policy and server content packs.' : 'Available for hosted delivery subject to owner policy.') :
-        'Unavailable for hosted delivery.'}
+      {supportsHostedEntry(kind, selectedEntry, tamed) ? 'Hosted delivery is subject to owner policy and server content packs.'
+        : kind === 'dinosaurs' && tamed && supportsHostedEntry(kind, selectedEntry, false)
+          ? 'This creature is available for Wild hosted delivery.'
+          : 'Unavailable for hosted delivery.'}
     </p>}
   </div>;
 }
@@ -278,13 +281,14 @@ function ActionEditor({ value, onChange, kits, allowKit = true }: { value: Actio
         </label>}
       </div>}
     </> : value.type === 'kit' ? <div className="sm:col-span-2"><Label>Kit</Label><select className="field" value={value.kitId} onChange={e => change({ kitId: e.target.value })}><option value="">Select a kit</option>{kits.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}</select></div> : <>
-      <CatalogPicker key={value.type} kind={value.type === 'item' ? 'items' : 'dinosaurs'} value={value.catalogId} onChange={catalogId => change({ catalogId })}/>
+      <CatalogPicker key={value.type} kind={value.type === 'item' ? 'items' : 'dinosaurs'} tamed={value.tamed}
+        value={value.catalogId} onChange={catalogId => change({ catalogId })}/>
       <div><Label>Quantity (1–1,000)</Label><input className="field" type="number" min="1" max="1000" value={value.quantity} onChange={e => change({ quantity: Math.max(1, Math.min(1000, Number(e.target.value) || 1)) })}/></div>
       {value.type === 'dinosaur' ? <>
         <div><Label>{value.tamed ? 'Base level' : 'Level'} (1–150)</Label><input className="field" type="number" min="1" max="150" value={value.level} onChange={e => change({ level: Math.max(1, Math.min(150, Number(e.target.value) || 1)) })}/></div>
         <div><Label>Spawn state</Label><select className="field" aria-label="Spawn state" value={value.tamed ? 'tamed' : 'wild'} onChange={e => change({ tamed: e.target.value === 'tamed' })}><option value="wild">Wild</option><option value="tamed">Tamed</option></select></div>
         {!localServicesEnabled && value.tamed && !hostedTames.has(value.catalogId) &&
-          <p className="text-xs text-amber-200 sm:col-span-2">Hosted taming currently supports Dodo, Raptor, Rex, and Parasaur.</p>}
+          <p className="text-xs text-amber-200 sm:col-span-2">Hosted taming supports {hostedTameIds.join(', ')}.</p>}
       </> : <div><Label>Item quality (0 = default)</Label><input className="field" type="number" min="0" max="100" value={value.quality} onChange={e => change({ quality: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })}/></div>}
     </>}
     {allowKit && !localServicesEnabled && value.type !== 'kit' ? <label className="text-sm text-slate-300 sm:col-span-2 lg:col-span-3">

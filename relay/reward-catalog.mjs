@@ -1,6 +1,7 @@
 import fixedRewards from './reward-catalog.json' with { type: 'json' };
 import items from './hosted-items.json' with { type: 'json' };
 import creatures from './hosted-creatures.json' with { type: 'json' };
+import hostedTames from './hosted-tames.json' with { type: 'json' };
 import { describePlayerEffect, playerEffects } from './player-effects.mjs';
 
 export const defaultItemQuantity = 5;
@@ -39,7 +40,7 @@ export const rewardCatalog = [
     })
     .map(asReward),
   ...creatures.filter(creature => !legacyWild.has(creature.id)).map(creature => creatureReward(creature.id)),
-  ...['Dodo', 'Raptor', 'Rex', 'Parasaur'].map(id => creatureReward(id, true)),
+  ...hostedTames.map(id => creatureReward(id, true)),
   ...playerEffects.map(effect => ({ id: 'effect:' + effect.id, label: effect.label, category: 'Player effects', effect })),
 ];
 

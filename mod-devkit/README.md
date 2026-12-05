@@ -6,7 +6,7 @@ See the [player effects DevKit guide](player-effects.md) for the separate gift e
 
 ## Wild and tamed dinosaur rewards
 
-The dashboard already saves **Wild** or **Tamed** on dinosaur actions in Gift Rules and Kits. The current Windows engine blocks tamed delivery, and the hosted relay sends wild commands. Prove the tamed path in the mod before connecting it to either sender.
+The dashboard saves **Wild** or **Tamed** on dinosaur actions in Gift Rules and Kits. Hosted delivery sends both command forms and currently offers Dodo, Raptor, Rex, and Parasaur as tamed rewards. The local Custom Rules engine handles wild delivery.
 
 | Reward | Script command | In-game result |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ Both commands should use `DT_IcePackCreaturesSoft`, the existing level validatio
 - Repeat the tamed command for two survivors in different tribes. Then try a missing ID, an unlisted ID, and base level `151`. The rejected commands should produce zero creatures.
 - Recheck both modes and ownership in the same unpublished Nitrado cook as the verified player effects. An RCON acknowledgement alone confirms the server received a command.
 
-After the server test, wire both modes into Companion and hosted delivery. Reuse the existing saved action field, count multiple creatures as separate paced spawns, and enforce the owner's per-creature permissions. Compare the requested base level to the owner's cap before delivery. Taming bonus levels can take a tame above that cap. Give owners independent controls for Wild and Tamed while keeping gift mappings on the streamer side. Only enable a tamed reward for a species and server build whose taming behavior has been verified.
+Hosted delivery checks the owner's per-creature permissions and compares the requested base level to the owner's cap before dispatch. Taming bonus levels can take a tame above that cap. The shared Data Table verifies the spawn class. To check taming for another class on the current cook, try `ScriptCommand IcePackSpawnTamed,Ankylosaurus,25,12345` and `ScriptCommand IcePackSpawnTamed,Argentavis,25,12345` directly over test server RCON. Replace the example ID, wait at least six seconds between commands, and verify ownership and the final level in ARK.
 
 ## Reimport the full dashboard catalog
 

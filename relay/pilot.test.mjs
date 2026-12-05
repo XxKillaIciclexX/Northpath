@@ -130,7 +130,7 @@ function fakeSupabase(db, hasLevelMigration) {
 test('relay catalog loads from its deployment directory alone', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'northpath-relay-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  await Promise.all(['reward-catalog.mjs', 'reward-catalog.json', 'hosted-items.json', 'hosted-creatures.json', 'player-effects.mjs'].map(file =>
+  await Promise.all(['reward-catalog.mjs', 'reward-catalog.json', 'hosted-items.json', 'hosted-creatures.json', 'hosted-tames.json', 'player-effects.mjs'].map(file =>
     copyFile(new URL(file, import.meta.url), join(directory, file))));
   const isolated = await import(pathToFileURL(join(directory, 'reward-catalog.mjs')).href);
   assert.deepEqual(isolated.rewardCatalog, rewardCatalog);
