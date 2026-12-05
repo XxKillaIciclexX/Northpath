@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import rawCatalog from './catalog.json';
 import release from './icepack-release.json';
-import hostedTameIds from '../../relay/hosted-tames.json';
+import hostedCreatureTaming from '../../relay/hosted-tames.json';
 import { describePlayerEffect, maxEffectAnnouncementLength, playerEffects, validEffectAnnouncementTemplate } from '../../relay/player-effects.mjs';
 
 const releaseLabel = `v${release.version.replace(/-alpha$/, ' Alpha')}`;
@@ -88,7 +88,8 @@ const entriesById = {
 const packLabel = (pack: CatalogPack) => pack.premium ? `${pack.name} · Paid` : pack.name;
 const matchesCatalogQuery = (entry: CatalogEntry, query: string) =>
   [entry.name, entry.id, entry.blueprint, entry.category, ...entry.tags].some(value => value?.toLowerCase().includes(query));
-const hostedTames = new Set(hostedTameIds);
+const hostedTames = new Set(hostedCreatureTaming.tameable);
+const untameableCreatures = new Set(hostedCreatureTaming.untameable);
 const supportsHostedEntry = (kind: CatalogKind, entry: CatalogEntry, tamed: boolean) =>
   entry.enabled && entry.verified && (kind === 'dinosaurs' ? (!tamed || hostedTames.has(entry.id))
     : (entry.contentPack === 'base-game' && !!entry.blueprint));
@@ -251,9 +252,7 @@ function CatalogPicker({ kind, tamed, value, onChange }: { kind: CatalogKind; ta
     </select>
     {!localServicesEnabled && selectedEntry && <p className="text-xs text-slate-400">
       {supportsHostedEntry(kind, selectedEntry, tamed) ? 'Hosted delivery is subject to owner policy and server content packs.'
-        : kind === 'dinosaurs' && tamed && supportsHostedEntry(kind, selectedEntry, false)
-          ? 'This creature is available for Wild hosted delivery.'
-          : 'Unavailable for hosted delivery.'}
+        : 'Unavailable for this hosted reward.'}
     </p>}
   </div>;
 }
@@ -261,6 +260,9 @@ function CatalogPicker({ kind, tamed, value, onChange }: { kind: CatalogKind; ta
 function ActionEditor({ value, onChange, kits, allowKit = true }: { value: Action; onChange: (next: Action) => void; kits: Kit[]; allowKit?: boolean }) {
   const change = (patch: Partial<Action>) => onChange({ ...value, ...patch });
   const parameter = playerEffects.find(effect => effect.id === value.effectId)?.parameter;
+  const untameable = value.type === 'dinosaur' && untameableCreatures.has(value.catalogId);
+  const unverifiedTame = value.type === 'dinosaur' && !untameable && !hostedTames.has(value.catalogId);
+  const spawnState = value.tamed ? (untameable ? 'unavailable' : 'tamed') : 'wild';
   return <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
     <div><Label>Action</Label><select className="field" aria-label="Action" value={value.type} onChange={e => onChange(defaultAction(e.target.value as ActionType))}>
       <option value="dinosaur">Spawn dinosaur</option><option value="item">Give item</option><option value="effect">Player effect</option>{allowKit && <option value="kit">Deliver kit</option>}
@@ -282,13 +284,25 @@ function ActionEditor({ value, onChange, kits, allowKit = true }: { value: Actio
       </div>}
     </> : value.type === 'kit' ? <div className="sm:col-span-2"><Label>Kit</Label><select className="field" value={value.kitId} onChange={e => change({ kitId: e.target.value })}><option value="">Select a kit</option>{kits.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}</select></div> : <>
       <CatalogPicker key={value.type} kind={value.type === 'item' ? 'items' : 'dinosaurs'} tamed={value.tamed}
-        value={value.catalogId} onChange={catalogId => change({ catalogId })}/>
+        value={value.catalogId} onChange={catalogId => change({
+          catalogId, tamed: value.tamed && !untameableCreatures.has(catalogId),
+        })}/>
       <div><Label>Quantity (1–1,000)</Label><input className="field" type="number" min="1" max="1000" value={value.quantity} onChange={e => change({ quantity: Math.max(1, Math.min(1000, Number(e.target.value) || 1)) })}/></div>
       {value.type === 'dinosaur' ? <>
         <div><Label>{value.tamed ? 'Base level' : 'Level'} (1–150)</Label><input className="field" type="number" min="1" max="150" value={value.level} onChange={e => change({ level: Math.max(1, Math.min(150, Number(e.target.value) || 1)) })}/></div>
-        <div><Label>Spawn state</Label><select className="field" aria-label="Spawn state" value={value.tamed ? 'tamed' : 'wild'} onChange={e => change({ tamed: e.target.value === 'tamed' })}><option value="wild">Wild</option><option value="tamed">Tamed</option></select></div>
-        {!localServicesEnabled && value.tamed && !hostedTames.has(value.catalogId) &&
-          <p className="text-xs text-amber-200 sm:col-span-2">Hosted taming supports {hostedTameIds.join(', ')}.</p>}
+        <div>
+          <label className="block text-sm text-slate-300">Spawn state
+            <select className="field mt-1" value={spawnState} onChange={event => change({ tamed: event.currentTarget.value === 'tamed' })}>
+              <option value="wild">Wild</option>
+              {!untameable && <option value="tamed" disabled={!localServicesEnabled && unverifiedTame}>Tamed</option>}
+              {spawnState === 'unavailable' && <option value="unavailable" disabled>Choose Wild</option>}
+            </select>
+          </label>
+          {untameable && <p className="mt-1 text-xs text-slate-400">ARK does not support taming for this creature.</p>}
+          {!localServicesEnabled && unverifiedTame && <p className="mt-1 text-xs text-slate-400">
+            Taming eligibility is unverified for this creature.
+          </p>}
+        </div>
       </> : <div><Label>Item quality (0 = default)</Label><input className="field" type="number" min="0" max="100" value={value.quality} onChange={e => change({ quality: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })}/></div>}
     </>}
     {allowKit && !localServicesEnabled && value.type !== 'kit' ? <label className="text-sm text-slate-300 sm:col-span-2 lg:col-span-3">

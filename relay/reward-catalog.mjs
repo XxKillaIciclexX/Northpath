@@ -40,7 +40,7 @@ export const rewardCatalog = [
     })
     .map(asReward),
   ...creatures.filter(creature => !legacyWild.has(creature.id)).map(creature => creatureReward(creature.id)),
-  ...hostedTames.map(id => creatureReward(id, true)),
+  ...hostedTames.tameable.map(id => creatureReward(id, true)),
   ...playerEffects.map(effect => ({ id: 'effect:' + effect.id, label: effect.label, category: 'Player effects', effect })),
 ];
 

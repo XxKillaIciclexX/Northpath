@@ -6,7 +6,7 @@ See the [player effects DevKit guide](player-effects.md) for the separate gift e
 
 ## Wild and tamed dinosaur rewards
 
-The dashboard saves **Wild** or **Tamed** on dinosaur actions in Gift Rules and Kits. Hosted delivery sends both command forms and currently offers Dodo, Raptor, Rex, and Parasaur as tamed rewards. The local Custom Rules engine handles wild delivery.
+The dashboard saves **Wild** or **Tamed** on dinosaur actions in Gift Rules and Kits. Hosted delivery sends both command forms. The [hosted tame catalog](../relay/hosted-tames.json) defines which creatures the dashboard offers as tamed rewards. The local Custom Rules engine handles wild delivery.
 
 | Reward | Script command | In-game result |
 | --- | --- | --- |

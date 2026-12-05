@@ -36,6 +36,7 @@ const simulatorDeliveryMigration = new URL('../supabase/migrations/2026120100020
 const effectAnnouncementsMigration = new URL('../supabase/migrations/20261203000200_add_effect_announcements.sql', import.meta.url);
 const viewerAnnouncementsMigration = new URL('../supabase/migrations/20261203000300_add_viewer_announcement_templates.sql', import.meta.url);
 const hourlyRewardsMigration = new URL('../supabase/migrations/20261205000100_allow_unlimited_hourly_rewards.sql', import.meta.url);
+const expandedTamesMigration = new URL('../supabase/migrations/20261205000200_expand_hosted_tamed_rewards.sql', import.meta.url);
 const site = 'https://northpath.test';
 const fixtureKey = 'fixture-service-role';
 const env = {
@@ -168,6 +169,7 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   await db.exec(await readFile(effectAnnouncementsMigration, 'utf8'));
   await db.exec(await readFile(viewerAnnouncementsMigration, 'utf8'));
   await db.exec(await readFile(hourlyRewardsMigration, 'utf8'));
+  await db.exec(await readFile(expandedTamesMigration, 'utf8'));
   const supported = await db.query("select public.icepack_effective_rewards('all_supported', array[]::text[]) as ids");
   assert.deepEqual(supported.rows[0].ids, rewardCatalog.map(entry => entry.id));
   const reviewed = JSON.parse(await readFile(new URL('../companion/src/reviewed-catalog.json', import.meta.url), 'utf8'));
@@ -873,9 +875,26 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   const anky = 'wild-ankylosaurus';
   assert.equal((await setLevelCaps('all_supported', [], { [anky]: 55 })).status, 200);
   assert.equal((await deliver({ ...reward(anky), level: 56 })).status, 403);
-  assert.equal((await deliver(reward('tamed-ankylosaurus'))).status, 400);
+  const tameAnky = 'tamed-ankylosaurus';
+  assert.equal((await deliver(reward('tamed-alpharex'))).status, 400);
+  assert.equal((await deliver({ ...reward(tameAnky), level: 56 })).status, 403);
   assert.equal((await deliver({ ...reward(anky), level: 55 })).status, 200);
   assert.equal(commands.at(-1), 'ScriptCommand IcePackSpawn,Ankylosaurus,55,12345');
+
+  const tameKit = bundle('tame-test', 'Tame test', [stone, { ...dodo, catalogId: 'Ankylosaurus', tamed: true, level: 55 }]);
+  draft.kits.push(tameKit);
+  assignKit(tameKit.id, '8860');
+  const tameRevision = await saveDraft();
+  const tameKitRequest = () => ({ serverId, requestId: crypto.randomUUID(), kitId: tameKit.id, kitRevision: tameRevision });
+  assert.equal((await saveWhitelist(['custom-kit', 'rose-stone', anky])).status, 200);
+  assert.equal((await deliver(tameKitRequest())).status, 403);
+  assert.equal((await saveWhitelist(['custom-kit', 'rose-stone', tameAnky])).status, 200);
+  await liftCooldown();
+  assert.deepEqual(await deliver(tameKitRequest()), {
+    status: 200, body: { state: 'acknowledged', rewardId: 'custom-kit', acknowledged: 2, total: 2,
+      kitName: tameKit.name, dinosaurLevels: { [tameAnky]: 55 } },
+  });
+  assert.equal(commands.at(-1), 'ScriptCommand IcePackSpawnTamed,Ankylosaurus,55,12345');
   draft.rules.push({ giftId: '8842', enabled: true, action: { ...dodo, catalogId: 'Pyromane' } });
   await saveDraft();
   assert.equal((await saveWhitelist(['wild-pyromane'])).status, 200);
