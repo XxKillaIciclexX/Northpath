@@ -35,6 +35,7 @@ const savedRuleTestsMigration = new URL('../supabase/migrations/20261201000100_a
 const simulatorDeliveryMigration = new URL('../supabase/migrations/20261201000200_add_tikfinity_simulator_delivery.sql', import.meta.url);
 const effectAnnouncementsMigration = new URL('../supabase/migrations/20261203000200_add_effect_announcements.sql', import.meta.url);
 const viewerAnnouncementsMigration = new URL('../supabase/migrations/20261203000300_add_viewer_announcement_templates.sql', import.meta.url);
+const hourlyRewardsMigration = new URL('../supabase/migrations/20261205000100_allow_unlimited_hourly_rewards.sql', import.meta.url);
 const site = 'https://northpath.test';
 const fixtureKey = 'fixture-service-role';
 const env = {
@@ -166,6 +167,7 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   await db.exec(await readFile(simulatorDeliveryMigration, 'utf8'));
   await db.exec(await readFile(effectAnnouncementsMigration, 'utf8'));
   await db.exec(await readFile(viewerAnnouncementsMigration, 'utf8'));
+  await db.exec(await readFile(hourlyRewardsMigration, 'utf8'));
   const supported = await db.query("select public.icepack_effective_rewards('all_supported', array[]::text[]) as ids");
   assert.deepEqual(supported.rows[0].ids, rewardCatalog.map(entry => entry.id));
   const reviewed = JSON.parse(await readFile(new URL('../companion/src/reviewed-catalog.json', import.meta.url), 'utf8'));
@@ -173,8 +175,8 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   const hostedWild = rewardCatalog.filter(reward => reward.creature && !reward.tamed);
   assert.deepEqual(new Set(hostedWild.map(reward => reward.creature)), new Set(expectedWild.map(creature => creature.id)));
   assert.equal(hostedWild.find(reward => reward.creature === 'Pyromane').contentPack, 'fantastic-tames');
-  const upgraded = await db.query('select allowed_reward_ids from public.icepack_relay_servers where owner_id = $1', [outsider]);
-  assert.deepEqual(upgraded.rows[0].allowed_reward_ids, ['rose-stone']);
+  const upgraded = await db.query('select allowed_reward_ids, hourly_limit from public.icepack_relay_servers where owner_id = $1', [outsider]);
+  assert.deepEqual(upgraded.rows[0], { allowed_reward_ids: ['rose-stone'], hourly_limit: 1 });
   await db.query('delete from public.icepack_relay_servers where owner_id = $1', [outsider]);
   for (const role of ['anon', 'authenticated', 'service_role']) {
     await assert.rejects(db.transaction(async tx => {
@@ -235,9 +237,12 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   assert.equal((await api('owner-token', 'register', { ...registration, host: 'localhost' })).status, 400);
   assert.equal(rconSessions.length, 0);
   assert.equal((await api('owner-token', 'register', { ...registration, password: 'wrong' })).status, 502);
-  const registered = await api('owner-token', 'register', registration);
+  const registered = await api('owner-token', 'register', { ...registration, hourlyLimit: null });
   assert.equal(registered.status, 200, JSON.stringify(registered.body));
   const serverId = registered.body.id;
+  const setHourlyLimit = (hourlyLimit, actor = 'owner-token') => api(actor, 'limit', { serverId, hourlyLimit });
+  assert.equal((await api('owner-token', 'dashboard')).body.owned.hourlyLimit, null);
+  assert.equal((await setHourlyLimit(1)).status, 200);
   const stored = await db.query('select envelope from public.icepack_relay_vault');
   assert.ok(stored.rows[0].envelope.length > 50);
   assert.ok(!Buffer.from(stored.rows[0].envelope, 'base64url').includes(Buffer.from(password)));
@@ -1007,4 +1012,34 @@ test('server registration, policies, saved Gift Rules and Kit delivery across HT
   } finally { pauseAfterCommand = undefined; releaseCommand(); }
   assert.deepEqual(await (await delivery).json(), effectReceipt);
   assert.deepEqual(commands.slice(before), [effectCommand]);
+
+  for (const invalid of [undefined, 0, -1, 1.5, '500', 2_147_483_648]) {
+    assert.equal((await setHourlyLimit(invalid)).status, 400);
+  }
+  assert.equal((await setHourlyLimit(null, 'outsider-token')).status, 403);
+  await db.exec("update public.icepack_relay_deliveries set created_at = clock_timestamp() - interval '2 hours'");
+  await db.query(`insert into public.icepack_relay_deliveries (server_id, streamer_id, request_id, state, reward_id, created_at)
+    select $1, $2, gen_random_uuid(), 'acknowledged', 'rose-stone', clock_timestamp() - interval '10 minutes'
+    from generate_series(1, 11)`, [serverId, streamer]);
+
+  const testRose = () => api('streamer-token', 'simulate', { serverId, requestId: crypto.randomUUID() });
+  assert.equal((await setHourlyLimit(11)).status, 200);
+  assert.deepEqual(await testRose(),
+    { status: 429, body: { error: 'This server reached its hourly reward limit.' } });
+
+  assert.equal((await setHourlyLimit(500)).status, 200);
+  assert.equal((await ownerDashboard()).hourlyLimit, 500);
+  assert.equal((await testRose()).status, 200);
+
+  await liftCooldown();
+  assert.equal((await setHourlyLimit(null)).status, 200);
+  assert.equal((await ownerDashboard()).hourlyLimit, null);
+  assert.equal(await authorizeSaved(giftGrant, '5655', 'unlimited hourly rewards'), 'ready');
+  assert.equal((await sendSaved(giftGrant)).status, 200);
+  assert.deepEqual(await testRose(),
+    { status: 429, body: { error: 'Wait 15 seconds between server rewards.' } });
+
+  await liftCooldown();
+  assert.equal((await setHourlyLimit(1)).status, 200);
+  assert.equal((await testRose()).status, 429);
 });

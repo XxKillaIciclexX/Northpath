@@ -17,7 +17,7 @@ type SavedKit = RewardValues & { id: string; name: string; rewardIds: string[]; 
 type TestReward = { rewardId?: string; kitId?: string; kitRevision?: string; quantity?: number; level?: number };
 type OwnerServer = Server & RewardLimits & {
   listed: boolean;
-  hourlyLimit: number;
+  hourlyLimit: number | null;
   rewardPolicy?: RewardPolicy;
   roseWhitelisted?: boolean;
   allowedRewardIds?: string[];
@@ -43,6 +43,25 @@ const deliveryLabels: Record<DeliveryState, string> = {
 };
 const field = 'field mt-1 block';
 const card = 'card space-y-4 p-5';
+
+function HourlyLimitField({ limit }: { limit: number | null }) {
+  const [unlimited, setUnlimited] = useState(limit === null);
+  return <div className="space-y-2">
+    <label className="block">Rewards per hour
+      <input className={field} name="hourlyLimit" type="number" min={1} max={2_147_483_647} step={1}
+        defaultValue={limit ?? ''} disabled={unlimited} required={!unlimited} />
+    </label>
+    <label className="flex items-center gap-2 text-sm text-slate-300">
+      <input name="unlimitedHourlyRewards" type="checkbox" checked={unlimited}
+        onChange={event => setUnlimited(event.currentTarget.checked)} /> Unlimited
+    </label>
+  </div>;
+}
+
+function hourlyLimitFromForm(values: FormData) {
+  return values.has('unlimitedHourlyRewards') ? null : Number(values.get('hourlyLimit'));
+}
+
 const roseRewardId = 'rose-stone';
 const customKitId = 'custom-kit';
 const rewardName = (reward: HostedReward) => reward.item?.name ?? (reward.creature ? (reward.tamed ? 'Tamed ' : 'Wild ') + (reward.creatureName ?? reward.creature) : reward.label);
@@ -508,7 +527,7 @@ export default function RelayRegistry({ token, relayUrl, onStatus }: Props) {
     password.value = '';
     void run({
       action: 'register', name: values.get('name'), host: values.get('host'), port: Number(values.get('port')),
-      password: values.get('password'), listed: values.has('listed'), hourlyLimit: Number(values.get('hourlyLimit')),
+      password: values.get('password'), listed: values.has('listed'), hourlyLimit: hourlyLimitFromForm(values),
     }, 'Connected to ARK and registered the server.');
   }
 
@@ -542,7 +561,7 @@ export default function RelayRegistry({ token, relayUrl, onStatus }: Props) {
         <label>RCON host<input className={field} name="host" autoComplete="off" maxLength={253} required /></label>
         <label>RCON port<input className={field} name="port" type="number" min={1} max={65535} required /></label>
         <label>RCON password<input className={field} name="password" type="password" autoComplete="new-password" maxLength={128} required /></label>
-        <label>Rewards per hour<input className={field} name="hourlyLimit" type="number" min={1} max={10} defaultValue={1} required /></label>
+        <HourlyLimitField limit={1} />
       </div>
       <label className="flex items-center gap-2"><input name="listed" type="checkbox" /> Show this server in search</label>
       <button type="submit" className="btn btn-primary" disabled={busy}>Test connection and register</button>
@@ -554,12 +573,12 @@ export default function RelayRegistry({ token, relayUrl, onStatus }: Props) {
           <p className="mt-1 text-sm text-slate-300">{owned.listed ? 'Listed in search.' : 'Unlisted. Share the server ID to let a streamer request access.'}</p>
           <p className="mt-1 break-all text-sm text-slate-300">Server ID <code className="text-slate-100">{owned.id}</code></p>
         </div>
-        <form key={owned.hourlyLimit} className="flex flex-wrap items-end gap-3" onSubmit={event => {
+        <form key={owned.id + ":" + (owned.hourlyLimit ?? "unlimited")} className="flex flex-wrap items-end gap-3" onSubmit={event => {
           event.preventDefault();
-          const hourlyLimit = Number(new FormData(event.currentTarget).get('hourlyLimit'));
+          const hourlyLimit = hourlyLimitFromForm(new FormData(event.currentTarget));
           void run({ action: 'limit', serverId: owned.id, hourlyLimit }, 'Saved the hourly limit.');
         }}>
-          <label>Rewards per hour<input className={field} name="hourlyLimit" type="number" min={1} max={10} defaultValue={owned.hourlyLimit} required /></label>
+          <HourlyLimitField limit={owned.hourlyLimit} />
           <button type="submit" disabled={busy} className="btn btn-ghost">Save limit</button>
         </form>
       </section>

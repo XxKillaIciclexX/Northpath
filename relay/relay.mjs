@@ -27,8 +27,9 @@ function survivor(value) {
   return value;
 }
 
-function limit(value) {
-  requireInput(Number.isInteger(value) && value >= 1 && value <= 10, 'Choose 1–10 tests per hour.');
+function readHourlyLimit(value) {
+  requireInput(value === null || (Number.isInteger(value) && value >= 1 && value <= 2_147_483_647),
+    'Choose Unlimited or enter a whole number from 1 to 2,147,483,647 rewards per hour.');
   return value;
 }
 
@@ -121,7 +122,7 @@ export function createRelay({ config, store, connect, getGiftCatalog = createGif
     const name = typeof input.name === 'string' ? input.name.trim() : '';
     requireInput(name.length >= 2 && name.length <= 60, 'Enter a server name between 2 and 60 characters.');
     requireInput(typeof input.listed === 'boolean', 'Choose a server visibility.');
-    const hourlyLimit = limit(input.hourlyLimit);
+    const hourlyLimit = readHourlyLimit(input.hourlyLimit);
     const details = connectionDetails(input, config);
     let connection;
     try { connection = await openRcon(details); }
@@ -138,7 +139,10 @@ export function createRelay({ config, store, connect, getGiftCatalog = createGif
     const streamer = ['approve', 'revoke'].includes(action) ? uuid(input.streamerId, 'Select a streamer.') : null;
     let value = null;
     if (['request', 'approve'].includes(action)) value = survivor(input.survivorId);
-    if (action === 'limit') value = String(limit(input.hourlyLimit));
+    if (action === 'limit') {
+      const hourlyLimit = readHourlyLimit(input.hourlyLimit);
+      value = hourlyLimit === null ? null : String(hourlyLimit);
+    }
     return rpc('manage', { p_actor: actor, p_server: server, p_action: action, p_streamer: streamer, p_value: value });
   }
 

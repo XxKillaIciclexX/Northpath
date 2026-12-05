@@ -4,7 +4,7 @@ The pilot registers one verified ARK endpoint for one designated owner. A stream
 
 The relay authenticates the owner to ARK before registration. It encrypts the RCON host, port, and password with AES-256-GCM, storing the ciphertext in a private Supabase table and the key in the relay host’s secret settings. Keep a secure backup of that key for the pilot environment. The relay uses the deployment’s pinned IPv4 address and port for outbound RCON.
 
-The owner controls an hourly limit of 1–10 rewards for the server. Live rewards and test deliveries share that limit. Each server also has a 15-second cooldown. Requests are recorded before dispatch, and the relay checks approval again immediately before sending the command. Tests that have already been dispatched may complete after revocation. An RCON acknowledgment confirms a response from ARK. Check the survivor’s inventory to confirm delivery.
+The owner can set a positive whole-number hourly cap or choose **Unlimited** under **Rewards per hour**. Live rewards and test deliveries share that limit. Each server also has a 15-second cooldown. Requests are recorded before dispatch, and the relay checks approval again immediately before sending the command. Tests that have already been dispatched may complete after revocation. An RCON acknowledgment confirms a response from ARK. Check the survivor’s inventory to confirm delivery.
 
 ## Test locally
 
